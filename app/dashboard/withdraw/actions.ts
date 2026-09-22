@@ -143,16 +143,28 @@ export async function declineWithdrawal(transactionId: string) {
 
     const transaction = await Transaction.findById(transactionId);
     if (!transaction) throw new Error('Transaction not found');
+    if (transaction.type !== 'Withdraw' || transaction.status !== 'Pending') {
+      throw new Error('Withdrawal has already been processed');
+    }
 
     // ── Revert the balance ─────────────────────────────────────────────────
-    const symbol = transaction.coin || 'USD';
-    const asset = await Asset.findOne({ user: transaction.user, symbol });
+    const symbol = (transaction.coin || 'USD').toUpperCase();
+    const asset = await Asset.findOneAndUpdate(
+      {
+        user: transaction.user,
+        symbol,
+        pendingWithdrawal: { $gte: transaction.amount },
+      },
+      {
+        $inc: {
+          quantity: transaction.amount,
+          pendingWithdrawal: -transaction.amount,
+        },
+      },
+      { new: true }
+    );
 
-    if (asset) {
-      asset.quantity += transaction.amount; // Add back the withdrawn amount
-      asset.pendingWithdrawal = Math.max(0, (asset.pendingWithdrawal || 0) - transaction.amount);
-      await asset.save();
-    }
+    if (!asset) throw new Error('Withdrawal balance is out of sync');
 
     // Update transaction status
     transaction.status = 'Declined';
@@ -179,15 +191,23 @@ export async function approveWithdrawal(transactionId: string) {
 
     const transaction = await Transaction.findById(transactionId);
     if (!transaction) throw new Error('Transaction not found');
-
-    const symbol = transaction.coin || 'USD';
-    const asset = await Asset.findOne({ user: transaction.user, symbol });
-
-    if (asset) {
-      // Clear pending withdrawal (amount already deducted on submission)
-      asset.pendingWithdrawal = Math.max(0, (asset.pendingWithdrawal || 0) - transaction.amount);
-      await asset.save();
+    if (transaction.type !== 'Withdraw' || transaction.status !== 'Pending') {
+      throw new Error('Withdrawal has already been processed');
     }
+
+    const symbol = (transaction.coin || 'USD').toUpperCase();
+
+    // Clear pending withdrawal (amount already deducted on submission).
+    const asset = await Asset.findOneAndUpdate(
+      {
+        user: transaction.user,
+        symbol,
+        pendingWithdrawal: { $gte: transaction.amount },
+      },
+      { $inc: { pendingWithdrawal: -transaction.amount } },
+      { new: true }
+    );
+    if (!asset) throw new Error('Withdrawal balance is out of sync');
 
     // Update transaction status
     transaction.status = 'Approved';

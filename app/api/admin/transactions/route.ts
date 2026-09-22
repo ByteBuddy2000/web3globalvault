@@ -3,6 +3,7 @@ import { getToken } from "next-auth/jwt";
 import connectDB from "@/lib/mongodb";
 import Transaction from "@/models/Transaction";
 import Asset from "@/models/Asset";
+import User from "@/models/User";
 
 export async function GET(req: NextRequest) {
   try {
@@ -50,23 +51,79 @@ export async function PATCH(req: NextRequest) {
 
     // ── Handle withdrawal-specific logic ───────────────────────────────────
     if (transaction.type === "Withdraw") {
-      const symbol = transaction.coin || "USD";
-      const asset = await Asset.findOne({ user: transaction.user, symbol });
+      if (transaction.status !== "Pending") {
+        return NextResponse.json(
+          { message: "This withdrawal has already been processed" },
+          { status: 409 }
+        );
+      }
+
+      const symbol = (transaction.coin || "USD").toUpperCase();
 
       if (status === "Declined") {
         // ── Revert balance when declining ──────────────────────────────────
-        if (asset) {
-          asset.quantity += transaction.amount; // Add back the withdrawn amount
-          asset.pendingWithdrawal = Math.max(0, (asset.pendingWithdrawal || 0) - transaction.amount);
-          await asset.save();
+        const asset = await Asset.findOneAndUpdate(
+          {
+            user: transaction.user,
+            symbol,
+            pendingWithdrawal: { $gte: transaction.amount },
+          },
+          {
+            $inc: {
+              quantity: transaction.amount,
+              pendingWithdrawal: -transaction.amount,
+            },
+          },
+          { new: true }
+        );
+        if (!asset) {
+          return NextResponse.json({ message: "Withdrawal balance is out of sync" }, { status: 409 });
         }
       } else if (status === "Approved" || status === "Completed") {
         // ── Clear pending withdrawal when approving/completing ──────────────
-        if (asset) {
-          asset.pendingWithdrawal = Math.max(0, (asset.pendingWithdrawal || 0) - transaction.amount);
-          await asset.save();
+        const asset = await Asset.findOneAndUpdate(
+          {
+            user: transaction.user,
+            symbol,
+            pendingWithdrawal: { $gte: transaction.amount },
+          },
+          { $inc: { pendingWithdrawal: -transaction.amount } },
+          { new: true }
+        );
+        if (!asset) {
+          return NextResponse.json({ message: "Withdrawal balance is out of sync" }, { status: 409 });
         }
       }
+    }
+
+    if (
+      transaction.type === "Deposit" &&
+      (status === "Approved" || status === "Completed") &&
+      transaction.status === "Pending"
+    ) {
+      const user = await User.findById(transaction.user);
+      if (!user) return NextResponse.json({ message: "Deposit user not found" }, { status: 404 });
+
+      const symbol = (transaction.coin || "USD").toUpperCase();
+      let asset = await Asset.findOne({ user: user._id, symbol });
+      if (asset) {
+        asset.quantity = (asset.quantity || 0) + transaction.amount;
+        await asset.save();
+      } else {
+        asset = await Asset.create({
+          user: user._id,
+          type: symbol === "USD" ? "Cash" : "Crypto",
+          symbol,
+          name: symbol === "USD" ? "US Dollar" : symbol,
+          quantity: transaction.amount,
+          price: symbol === "USD" ? 1 : 0,
+        });
+        user.assets = user.assets || [];
+        user.assets.push(asset._id);
+        await user.save();
+      }
+
+      transaction.depositCredited = true;
     }
 
     transaction.status = status;

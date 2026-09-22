@@ -9,6 +9,7 @@ const TransactionSchema = new mongoose.Schema({
   youReceive: { type: Number },
   feePaid: { type: Boolean, default: false },
   status: { type: String, enum: ["Pending", "Approved", "Declined", "Completed", "Failed"], default: "Pending" },
+  depositCredited: { type: Boolean, default: false },
   reference: { type: String },
   createdAt: { type: Date, default: Date.now },
   updatedAt: { type: Date },

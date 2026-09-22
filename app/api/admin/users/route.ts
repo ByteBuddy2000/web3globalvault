@@ -2,6 +2,7 @@ import { NextResponse, NextRequest } from "next/server";
 import { getToken } from "next-auth/jwt";
 import connectDB from "@/lib/mongodb";
 import User from "@/models/User";
+import Asset from "@/models/Asset";
 import Transaction from "@/models/Transaction";
 
 // Admin endpoints: GET -> list users (supports search + pagination), POST -> top-up balance (creates Transaction), DELETE -> remove user
@@ -61,10 +62,15 @@ export async function POST(req: NextRequest) {
     const user = await User.findById(userId);
     if (!user) return NextResponse.json({ message: "User not found" }, { status: 404 });
 
-    // Import Asset model dynamically
-    const Asset = require("@/models/Asset").default;
-    const asset = await Asset.findById(assetId);
+    const asset = await Asset.findOne({ _id: assetId, user: user._id });
     if (!asset) return NextResponse.json({ message: "Asset not found" }, { status: 404 });
+
+    const updatedAsset = await Asset.findOneAndUpdate(
+      { _id: assetId, user: user._id },
+      { $inc: { quantity: amount } },
+      { new: true }
+    );
+    if (!updatedAsset) return NextResponse.json({ message: "Asset not found" }, { status: 404 });
 
     // Create a transaction record for audit (Deposit)
     const reference = `GlobalVault-credit-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -78,10 +84,6 @@ export async function POST(req: NextRequest) {
     });
     await tx.save();
 
-    // Increment asset quantity
-    asset.quantity = (asset.quantity || 0) + amount;
-    await asset.save();
-
     // Push transaction ref to user
     user.transactions = user.transactions || [];
     user.transactions.push(tx._id);
@@ -89,7 +91,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({
       message: `Topped up ${amount} ${asset.symbol} for user`,
-      asset: { id: asset._id, symbol: asset.symbol, quantity: asset.quantity },
+      asset: { id: updatedAsset._id, symbol: updatedAsset.symbol, quantity: updatedAsset.quantity },
       txId: tx._id,
     });
   } catch (err) {

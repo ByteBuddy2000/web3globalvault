@@ -38,7 +38,11 @@ function DepositContent() {
   const [cardError, setCardError] = useState("");
 
   // Crypto
+  const [cryptoAmount, setCryptoAmount] = useState("");
+  const [transactionHash, setTransactionHash] = useState("");
   const [cryptoError, setCryptoError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [notice, setNotice] = useState("");
 
   // QR code data URL
   const [qrCode, setQrCode] = useState<string | null>(null);
@@ -137,16 +141,52 @@ function DepositContent() {
     return true;
   };
 
-  const handleBankSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (validateBank()) alert("Bank deposit submitted");
+  const submitDeposit = async (payload: Record<string, string>) => {
+    setSubmitting(true);
+    setNotice("");
+    try {
+      const res = await fetch("/api/deposits", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || "Deposit submission failed");
+      setNotice(`Deposit submitted. Reference: ${data.transactionId}`);
+      setBankAmount("");
+      setCardAmount("");
+      setCryptoAmount("");
+      setTransactionHash("");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Deposit submission failed";
+      setNotice(message);
+    } finally {
+      setSubmitting(false);
+    }
   };
 
-  const handleCardSubmit = (e: React.FormEvent) => {
+  const handleBankSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (validateBank()) {
+      await submitDeposit({ method: "bank", amount: bankAmount, bankName, accountNumber: bankAcct });
+    }
+  };
+
+  const handleCardSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (validateCard()) {
-      alert("Card payment submitted!");
+      await submitDeposit({ method: "card", amount: cardAmount, cardNumber, cardExpiry, cardCVV });
     }
+  };
+
+  const handleCryptoSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!cryptoAmount || Number(cryptoAmount) <= 0 || !transactionHash.trim()) {
+      setCryptoError("Enter the amount and blockchain transaction hash.");
+      return;
+    }
+    setCryptoError("");
+    await submitDeposit({ method: "crypto", amount: cryptoAmount, coin: crypto, network, transactionHash });
   };
 
   const handleCopy = () => {
@@ -163,6 +203,7 @@ function DepositContent() {
         <p className="text-text-200 text-sm sm:text-base">
           Select your preferred method to deposit into your account.
         </p>
+        {notice && <p className="mt-3 text-sm text-accent">{notice}</p>}
       </div>
 
       {/* Method Selector */}
@@ -226,8 +267,8 @@ function DepositContent() {
                 />
               </div>
               {bankError && <div className="text-danger-400 text-sm mb-2">{bankError}</div>}
-              <button className="w-full btn-primary py-3 rounded-lg font-semibold text-base sm:text-lg shadow-md transition">
-                Proceed
+              <button disabled={submitting} className="w-full btn-primary py-3 rounded-lg font-semibold text-base sm:text-lg shadow-md transition disabled:opacity-50">
+                {submitting ? "Submitting..." : "Submit Deposit"}
               </button>
             </form>
           </>
@@ -284,8 +325,8 @@ function DepositContent() {
                 </div>
               </div>
               {cardError && <div className="text-danger-400 text-sm mb-2">{cardError}</div>}
-              <button className="w-full btn-primary py-3 rounded-lg font-semibold text-base sm:text-lg shadow-md transition">
-                Proceed
+              <button disabled={submitting} className="w-full btn-primary py-3 rounded-lg font-semibold text-base sm:text-lg shadow-md transition disabled:opacity-50">
+                {submitting ? "Submitting..." : "Submit Deposit"}
               </button>
             </form>
           </>
@@ -345,6 +386,37 @@ function DepositContent() {
                 {copied ? "Copied" : "Copy"}
               </button>
             </div>
+
+            <form className="space-y-5" onSubmit={handleCryptoSubmit}>
+              <div>
+                <label className="block text-sm font-semibold text-text-100 mb-2">Amount ({crypto})</label>
+                <input
+                  type="number"
+                  value={cryptoAmount}
+                  onChange={(e) => setCryptoAmount(e.target.value)}
+                  min="0"
+                  step="any"
+                  className="w-full p-3 bg-surface-300 text-white border border-white/10 rounded-lg focus:outline-none focus:ring-2 focus:ring-accent text-sm sm:text-base"
+                  placeholder={`Amount of ${crypto} sent`}
+                />
+              </div>
+
+              <div>
+                <label className="block text-sm font-semibold text-text-100 mb-2">Blockchain Transaction Hash</label>
+                <input
+                  type="text"
+                  value={transactionHash}
+                  onChange={(e) => setTransactionHash(e.target.value)}
+                  className="w-full p-3 bg-surface-300 text-white border border-white/10 rounded-lg focus:outline-none focus:ring-2 focus:ring-accent text-sm sm:text-base"
+                  placeholder="Paste transaction hash"
+                />
+              </div>
+
+              {cryptoError && <div className="text-danger-400 text-sm">{cryptoError}</div>}
+              <button disabled={submitting} className="w-full btn-primary py-3 rounded-lg font-semibold text-base sm:text-lg shadow-md transition disabled:opacity-50">
+                {submitting ? "Submitting..." : "Submit Crypto Deposit"}
+              </button>
+            </form>
 
             {/* QR Code */}
             <div className="text-center">
