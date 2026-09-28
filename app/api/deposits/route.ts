@@ -4,7 +4,7 @@ import connectDB from "@/lib/mongodb";
 import User from "@/models/User";
 import Transaction from "@/models/Transaction";
 
-const METHODS = ["bank", "card", "crypto"] as const;
+const METHODS = ["bank", "card", "paypal", "giftcard", "cashapp", "crypto"] as const;
 type DepositMethod = (typeof METHODS)[number];
 
 function makeReference() {
@@ -55,6 +55,31 @@ export async function POST(req: NextRequest) {
       details = `Card deposit of $${amount.toLocaleString()} (card ending ${cardNumber.slice(-4)})`;
     }
 
+    if (method === "paypal") {
+      const paypalEmail = String(body.paypalEmail || body.paypal || "").trim();
+      const paypalLink = String(body.paypalLink || "").trim();
+      if (!paypalEmail && !paypalLink) {
+        return NextResponse.json({ message: "PayPal email or link is required" }, { status: 400 });
+      }
+      details = `PayPal deposit of $${amount.toLocaleString()} to ${paypalEmail || paypalLink}`;
+    }
+
+    if (method === "giftcard") {
+      const giftCardCode = String(body.giftCardCode || body.giftcardCode || "").trim();
+      if (!giftCardCode) {
+        return NextResponse.json({ message: "Gift card code is required" }, { status: 400 });
+      }
+      details = `Gift card deposit of $${amount.toLocaleString()} using code ${giftCardCode}`;
+    }
+
+    if (method === "cashapp") {
+      const cashAppTag = String(body.cashAppTag || body.cashappTag || "").trim();
+      if (!cashAppTag) {
+        return NextResponse.json({ message: "Cash App tag is required" }, { status: 400 });
+      }
+      details = `Cash App deposit of $${amount.toLocaleString()} to ${cashAppTag}`;
+    }
+
     if (method === "crypto") {
       coin = String(body.coin || "").trim().toUpperCase();
       const network = String(body.network || "").trim();
@@ -74,7 +99,7 @@ export async function POST(req: NextRequest) {
       network: method === "crypto" ? String(body.network).trim() : undefined,
       reference: makeReference(),
       details,
-      createdAt: new Date(), 
+      createdAt: new Date(),
       updatedAt: new Date(),
     });
 

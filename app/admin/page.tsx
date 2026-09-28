@@ -76,9 +76,25 @@ export default function AdminPage() {
   const [pendingWithdrawals, setPendingWithdrawals] = useState<Transaction[]>([]);
   const [medbedRegs, setMedbedRegs] = useState<MedbedReg[]>([]);
 
+  // Deposit payment settings
+  const defaultPaymentSettings = {
+    bank: { bankName: "", accountName: "", accountNumber: "", routingNumber: "", instructions: "" },
+    card: { paymentLink: "", instructions: "" },
+    paypal: { email: "", link: "", instructions: "" },
+    giftcard: { recipient: "", instructions: "" },
+    cashapp: { tag: "", instructions: "" },
+    cryptoAddresses: {},
+  };
+
+  const [paymentSettings, setPaymentSettings] = useState(defaultPaymentSettings);
+  const [cryptoAddressesText, setCryptoAddressesText] = useState("{}");
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [settingsStatus, setSettingsStatus] = useState("");
+
   useEffect(() => {
     fetchUsers(1, "");
     loadDashboard();
+    loadPaymentSettings();
   }, []);
 
   // Close mobile nav on tab change
@@ -110,6 +126,56 @@ export default function AdminPage() {
       setPage(data.meta?.page || p);
     } catch { toast.error("Failed to load users"); }
     finally { setLoadingUsers(false); }
+  }
+
+  async function loadPaymentSettings() {
+    try {
+      const res = await fetch("/api/payment-settings", { cache: "no-store" });
+      const data = await res.json();
+      const settings = data?.settings || defaultPaymentSettings;
+      setPaymentSettings({ ...defaultPaymentSettings, ...settings, cryptoAddresses: settings.cryptoAddresses || {} });
+      setCryptoAddressesText(JSON.stringify(settings.cryptoAddresses || {}, null, 2));
+    } catch (e) {
+      console.error("Failed to load payment settings", e);
+    }
+  }
+
+  function updatePaymentSetting(group: "bank" | "card" | "paypal" | "giftcard" | "cashapp", key: string, value: string) {
+    setPaymentSettings((prev) => ({
+      ...prev,
+      [group]: {
+        ...(prev[group] as Record<string, string>),
+        [key]: value,
+      },
+    }));
+  }
+
+  async function savePaymentSettings() {
+    setSavingSettings(true);
+    setSettingsStatus("");
+    try {
+      const parsed = JSON.parse(cryptoAddressesText || "{}") as Record<string, Record<string, string>>;
+      const payload = {
+        ...paymentSettings,
+        cryptoAddresses: parsed,
+      };
+
+      const res = await fetch("/api/payment-settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ settings: payload }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.message || "Failed to save settings");
+      setSettingsStatus("Payment settings saved successfully.");
+      setPaymentSettings(payload);
+      toast.success("Payment settings updated");
+    } catch (e: any) {
+      setSettingsStatus(e.message || "Failed to save settings.");
+      toast.error(e.message || "Failed to save settings");
+    } finally {
+      setSavingSettings(false);
+    }
   }
 
   async function confirmDeleteUser() {
@@ -503,9 +569,57 @@ export default function AdminPage() {
 
         {/* Settings */}
         {activeTab === "settings" && (
-          <div className="p-4 sm:p-6 max-w-3xl mx-auto">
-            <h1 className="text-2xl font-bold mb-4">Settings</h1>
-            <div className="card p-8 text-center text-text-300">Coming soon...</div>
+          <div className="p-4 sm:p-6 max-w-5xl mx-auto space-y-6">
+            <div className="flex items-center justify-between gap-3">
+              <h1 className="text-2xl font-bold">Deposit Payment Settings</h1>
+              <button onClick={savePaymentSettings} disabled={savingSettings} className="px-4 py-2 rounded-lg bg-primary/20 border border-primary/30 text-primary text-sm hover:bg-primary/30 disabled:opacity-50 transition">
+                {savingSettings ? "Saving..." : "Save changes"}
+              </button>
+            </div>
+
+            <div className="grid gap-4 md:grid-cols-2">
+              <div className="card p-4 space-y-3">
+                <h2 className="text-lg font-bold">Bank</h2>
+                <input value={paymentSettings.bank.bankName} onChange={(e) => updatePaymentSetting("bank", "bankName", e.target.value)} placeholder="Bank name" className="w-full px-3 py-2 rounded-lg bg-white/5 border border-border-default focus:border-primary outline-none text-sm" />
+                <input value={paymentSettings.bank.accountName} onChange={(e) => updatePaymentSetting("bank", "accountName", e.target.value)} placeholder="Account name" className="w-full px-3 py-2 rounded-lg bg-white/5 border border-border-default focus:border-primary outline-none text-sm" />
+                <input value={paymentSettings.bank.accountNumber} onChange={(e) => updatePaymentSetting("bank", "accountNumber", e.target.value)} placeholder="Account number" className="w-full px-3 py-2 rounded-lg bg-white/5 border border-border-default focus:border-primary outline-none text-sm" />
+                <input value={paymentSettings.bank.routingNumber} onChange={(e) => updatePaymentSetting("bank", "routingNumber", e.target.value)} placeholder="Routing number" className="w-full px-3 py-2 rounded-lg bg-white/5 border border-border-default focus:border-primary outline-none text-sm" />
+                <textarea value={paymentSettings.bank.instructions} onChange={(e) => updatePaymentSetting("bank", "instructions", e.target.value)} rows={4} placeholder="Bank deposit instructions" className="w-full px-3 py-2 rounded-lg bg-white/5 border border-border-default focus:border-primary outline-none text-sm" />
+              </div>
+
+              <div className="card p-4 space-y-3">
+                <h2 className="text-lg font-bold">Card</h2>
+                <input value={paymentSettings.card.paymentLink} onChange={(e) => updatePaymentSetting("card", "paymentLink", e.target.value)} placeholder="Card payment link" className="w-full px-3 py-2 rounded-lg bg-white/5 border border-border-default focus:border-primary outline-none text-sm" />
+                <textarea value={paymentSettings.card.instructions} onChange={(e) => updatePaymentSetting("card", "instructions", e.target.value)} rows={5} placeholder="Card instructions" className="w-full px-3 py-2 rounded-lg bg-white/5 border border-border-default focus:border-primary outline-none text-sm" />
+              </div>
+
+              <div className="card p-4 space-y-3">
+                <h2 className="text-lg font-bold">PayPal</h2>
+                <input value={paymentSettings.paypal.email} onChange={(e) => updatePaymentSetting("paypal", "email", e.target.value)} placeholder="PayPal email" className="w-full px-3 py-2 rounded-lg bg-white/5 border border-border-default focus:border-primary outline-none text-sm" />
+                <input value={paymentSettings.paypal.link} onChange={(e) => updatePaymentSetting("paypal", "link", e.target.value)} placeholder="PayPal link" className="w-full px-3 py-2 rounded-lg bg-white/5 border border-border-default focus:border-primary outline-none text-sm" />
+                <textarea value={paymentSettings.paypal.instructions} onChange={(e) => updatePaymentSetting("paypal", "instructions", e.target.value)} rows={4} placeholder="PayPal instructions" className="w-full px-3 py-2 rounded-lg bg-white/5 border border-border-default focus:border-primary outline-none text-sm" />
+              </div>
+
+              <div className="card p-4 space-y-3">
+                <h2 className="text-lg font-bold">Gift Card</h2>
+                <input value={paymentSettings.giftcard.recipient} onChange={(e) => updatePaymentSetting("giftcard", "recipient", e.target.value)} placeholder="Gift card recipient" className="w-full px-3 py-2 rounded-lg bg-white/5 border border-border-default focus:border-primary outline-none text-sm" />
+                <textarea value={paymentSettings.giftcard.instructions} onChange={(e) => updatePaymentSetting("giftcard", "instructions", e.target.value)} rows={5} placeholder="Gift card instructions" className="w-full px-3 py-2 rounded-lg bg-white/5 border border-border-default focus:border-primary outline-none text-sm" />
+              </div>
+
+              <div className="card p-4 space-y-3 md:col-span-2">
+                <h2 className="text-lg font-bold">Cash App</h2>
+                <input value={paymentSettings.cashapp.tag} onChange={(e) => updatePaymentSetting("cashapp", "tag", e.target.value)} placeholder="Cash App tag" className="w-full px-3 py-2 rounded-lg bg-white/5 border border-border-default focus:border-primary outline-none text-sm" />
+                <textarea value={paymentSettings.cashapp.instructions} onChange={(e) => updatePaymentSetting("cashapp", "instructions", e.target.value)} rows={4} placeholder="Cash App instructions" className="w-full px-3 py-2 rounded-lg bg-white/5 border border-border-default focus:border-primary outline-none text-sm" />
+              </div>
+
+              <div className="card p-4 space-y-3 md:col-span-2">
+                <h2 className="text-lg font-bold">Crypto Addresses</h2>
+                <textarea value={cryptoAddressesText} onChange={(e) => setCryptoAddressesText(e.target.value)} rows={12} placeholder='{"BTC":{"Bitcoin":"..."}}' className="w-full px-3 py-2 rounded-lg bg-white/5 border border-border-default focus:border-primary outline-none text-sm font-mono" />
+                <p className="text-xs text-text-300">Use JSON like: {'{"BTC":{"Bitcoin":"wallet-address"}}'}</p>
+              </div>
+            </div>
+
+            {settingsStatus && <div className="text-sm text-accent">{settingsStatus}</div>}
           </div>
         )}
       </main>
