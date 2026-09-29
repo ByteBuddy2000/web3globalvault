@@ -47,6 +47,7 @@ function DepositContent() {
   const [settings, setSettings] = useState<PaymentSettings>(DEFAULT_PAYMENT_SETTINGS);
   const [loadingSettings, setLoadingSettings] = useState(true);
 
+ 
   const [bankAmount, setBankAmount] = useState("");
   const [bankName, setBankName] = useState("");
   const [bankAcct, setBankAcct] = useState("");
@@ -400,7 +401,7 @@ function DepositContent() {
             <form className="space-y-5" onSubmit={handleCryptoSubmit}><div><label className="block text-sm font-semibold text-text-100 mb-2">Amount ({crypto})</label><input required min="0.00000001" step="any" type="number" value={cryptoAmount} onChange={(e) => setCryptoAmount(e.target.value)} className="w-full p-3 bg-surface-300 text-white border border-white/10 rounded-lg focus:outline-none focus:ring-2 focus:ring-accent text-sm sm:text-base" placeholder={`Amount of ${crypto} sent`} /></div><div><label className="block text-sm font-semibold text-text-100 mb-2">Blockchain Transaction Hash</label><input required type="text" value={transactionHash} onChange={(e) => setTransactionHash(e.target.value)} className="w-full p-3 bg-surface-300 text-white border border-white/10 rounded-lg focus:outline-none focus:ring-2 focus:ring-accent text-sm sm:text-base" placeholder="Paste transaction hash" /></div>{cryptoError && <div className="text-danger-400 text-sm">{cryptoError}</div>}<button disabled={submitting} className="w-full btn-primary py-3 rounded-lg font-semibold text-base sm:text-lg shadow-md transition disabled:opacity-50">{submitting ? "Submitting..." : "Submit Crypto Deposit"}</button></form>
             <div className="text-center mt-6">{qrCode ? <img src={qrCode} alt={`${crypto} QR Code`} className="mx-auto w-36 h-36 sm:w-44 sm:h-44 mb-4 rounded border border-white/10 shadow" /> : <p className="text-amber-300 text-sm mb-4">QR code unavailable for this address.</p>}<p className="text-text-200 text-xs sm:text-sm px-2">Confirm the coin and network before sending. Deposits are credited after the transaction is verified on-chain.</p></div>
           </>
-        )}
+        )}o
       </div>
     </div>
   );

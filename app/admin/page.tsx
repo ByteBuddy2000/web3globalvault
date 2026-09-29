@@ -43,6 +43,17 @@ type AdminPaymentSettings = {
   giftCardRates: Record<string, number>;
   giftCardFeePercent: number;
 };
+type CryptoAddressEntry = { id: string; coin: string; network: string; address: string };
+
+const CRYPTO_NETWORKS: Record<string, string[]> = {
+  BTC: ["Bitcoin"],
+  ETH: ["ERC20", "Ethereum"],
+  USDT: ["ERC20", "TRC20", "BEP20"],
+  USDC: ["ERC20", "TRC20", "BEP20", "Solana"],
+  BNB: ["BEP20"],
+  SOL: ["Solana"],
+  XRP: ["XRP"],
+};
 
 const NAV_ITEMS: { id: TabId; label: string; icon: React.ElementType }[] = [
   { id: "dashboard", label: "Dashboard", icon: BarChart3 },
@@ -52,11 +63,11 @@ const NAV_ITEMS: { id: TabId; label: string; icon: React.ElementType }[] = [
   { id: "kyc", label: "KYC", icon: FileText },
   { id: "medbed", label: "Medbed", icon: Heart },
   { id: "wallet", label: "Wallet Approval", icon: Wallet },
-  { id: "settings", label: "Settings", icon: Settings },
+  { id: "settings", label: "Payment Methods", icon: Settings },
 ];
 
-export default function AdminPage() {
-  const [activeTab, setActiveTab] = useState<TabId>("dashboard");
+export default function AdminPage({ initialTab = "dashboard" }: { initialTab?: TabId }) {
+  const [activeTab, setActiveTab] = useState<TabId>(initialTab);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
@@ -101,7 +112,7 @@ export default function AdminPage() {
   };
 
   const [paymentSettings, setPaymentSettings] = useState<AdminPaymentSettings>(defaultPaymentSettings);
-  const [cryptoAddressesText, setCryptoAddressesText] = useState("{}");
+  const [cryptoAddressEntries, setCryptoAddressEntries] = useState<CryptoAddressEntry[]>([]);
   const [giftCardRatesText, setGiftCardRatesText] = useState('{"USD":1}');
   const [savingSettings, setSavingSettings] = useState(false);
   const [settingsStatus, setSettingsStatus] = useState("");
@@ -149,7 +160,16 @@ export default function AdminPage() {
       const data = await res.json();
       const settings = data?.settings || defaultPaymentSettings;
       setPaymentSettings({ ...defaultPaymentSettings, ...settings, cryptoAddresses: settings.cryptoAddresses || {} });
-      setCryptoAddressesText(JSON.stringify(settings.cryptoAddresses || {}, null, 2));
+      setCryptoAddressEntries(
+        Object.entries(settings.cryptoAddresses || {}).flatMap(([coin, networks]: [string, any]) =>
+          Object.entries(networks || {}).map(([network, address]) => ({
+            id: crypto.randomUUID(),
+            coin,
+            network,
+            address: String(address || ""),
+          }))
+        )
+      );
       setGiftCardRatesText(JSON.stringify(settings.giftCardRates || { USD: 1 }, null, 2));
     } catch (e) {
       console.error("Failed to load payment settings", e);
@@ -170,7 +190,16 @@ export default function AdminPage() {
     setSavingSettings(true);
     setSettingsStatus("");
     try {
-      const parsed = JSON.parse(cryptoAddressesText || "{}") as Record<string, Record<string, string>>;
+      const parsed: Record<string, Record<string, string>> = {};
+      for (const entry of cryptoAddressEntries) {
+        const coin = entry.coin.trim().toUpperCase();
+        const network = entry.network.trim();
+        const address = entry.address.trim();
+        if (!coin || !network || !address) throw new Error("Complete the coin, network, and wallet address for each row, or remove the empty row");
+        parsed[coin] ??= {};
+        if (parsed[coin][network]) throw new Error(`Duplicate ${coin} / ${network} entry`);
+        parsed[coin][network] = address;
+      }
       const giftCardRates = JSON.parse(giftCardRatesText || "{}") as Record<string, number>;
       if (Number(giftCardRates.USD) !== 1 || Object.values(giftCardRates).some((rate) => !Number.isFinite(Number(rate)) || Number(rate) <= 0)) {
         throw new Error("Gift-card rates must be positive numbers and USD must equal 1");
@@ -640,9 +669,83 @@ export default function AdminPage() {
               </div>
 
               <div className="card p-4 space-y-3 md:col-span-2">
-                <h2 className="text-lg font-bold">Crypto Addresses</h2>
-                <textarea value={cryptoAddressesText} onChange={(e) => setCryptoAddressesText(e.target.value)} rows={12} placeholder='{"BTC":{"Bitcoin":"..."}}' className="w-full px-3 py-2 rounded-lg bg-white/5 border border-border-default focus:border-primary outline-none text-sm font-mono" />
-                <p className="text-xs text-text-300">Use JSON like: {'{"BTC":{"Bitcoin":"wallet-address"}}'}</p>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-lg font-bold">Crypto Addresses</h2>
+                    <p className="text-xs text-text-300 mt-1">Add one wallet per coin and network.</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setCryptoAddressEntries((entries) => [...entries, { id: crypto.randomUUID(), coin: "BTC", network: "Bitcoin", address: "" }])}
+                    className="inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-primary/15 border border-primary/30 text-primary text-sm hover:bg-primary/25 transition"
+                  >
+                    <PlusCircle className="w-4 h-4" /> Add wallet
+                  </button>
+                </div>
+                {cryptoAddressEntries.length === 0 ? (
+                  <p className="py-5 text-center text-sm text-text-300 border border-dashed border-border-default rounded-lg">No crypto wallets added.</p>
+                ) : (
+                  <div className="space-y-3">
+                    {cryptoAddressEntries.map((entry) => {
+                      const networks = CRYPTO_NETWORKS[entry.coin] || [];
+                      return (
+                        <div key={entry.id} className="grid grid-cols-1 sm:grid-cols-[minmax(100px,0.7fr)_minmax(130px,0.9fr)_minmax(0,2fr)_auto] gap-2 items-center">
+                          <label className="sr-only" htmlFor={`crypto-coin-${entry.id}`}>Coin</label>
+                          <select
+                            id={`crypto-coin-${entry.id}`}
+                            value={entry.coin}
+                            onChange={(event) => {
+                              const coin = event.target.value;
+                              setCryptoAddressEntries((entries) => entries.map((item) => item.id === entry.id ? { ...item, coin, network: CRYPTO_NETWORKS[coin][0] } : item));
+                              setPaymentSettings((previous) => ({ ...previous, cryptoAddressesVerified: false }));
+                            }}
+                            className="w-full px-3 py-2 rounded-lg bg-background border border-border-default focus:border-primary outline-none text-sm"
+                          >
+                            {Object.keys(CRYPTO_NETWORKS).map((coin) => <option key={coin} value={coin}>{coin}</option>)}
+                          </select>
+                          <label className="sr-only" htmlFor={`crypto-network-${entry.id}`}>Network</label>
+                          <select
+                            id={`crypto-network-${entry.id}`}
+                            value={entry.network}
+                            onChange={(event) => {
+                              setCryptoAddressEntries((entries) => entries.map((item) => item.id === entry.id ? { ...item, network: event.target.value } : item));
+                              setPaymentSettings((previous) => ({ ...previous, cryptoAddressesVerified: false }));
+                            }}
+                            className="w-full px-3 py-2 rounded-lg bg-background border border-border-default focus:border-primary outline-none text-sm"
+                          >
+                            {networks.map((network) => <option key={network} value={network}>{network}</option>)}
+                          </select>
+                          <label className="sr-only" htmlFor={`crypto-address-${entry.id}`}>Wallet address</label>
+                          <input
+                            id={`crypto-address-${entry.id}`}
+                            type="text"
+                            autoComplete="off"
+                            spellCheck={false}
+                            value={entry.address}
+                            onChange={(event) => {
+                              setCryptoAddressEntries((entries) => entries.map((item) => item.id === entry.id ? { ...item, address: event.target.value } : item));
+                              setPaymentSettings((previous) => ({ ...previous, cryptoAddressesVerified: false }));
+                            }}
+                            placeholder={`${entry.coin} wallet address`}
+                            className="w-full min-w-0 px-3 py-2 rounded-lg bg-white/5 border border-border-default focus:border-primary outline-none text-sm font-mono"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCryptoAddressEntries((entries) => entries.filter((item) => item.id !== entry.id));
+                              setPaymentSettings((previous) => ({ ...previous, cryptoAddressesVerified: false }));
+                            }}
+                            aria-label={`Remove ${entry.coin} ${entry.network} wallet`}
+                            title="Remove wallet"
+                            className="p-2 rounded-lg text-red-400 hover:bg-red-500/10 transition justify-self-end"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
                 <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={paymentSettings.cryptoAddressesVerified} onChange={(e) => setPaymentSettings((prev) => ({ ...prev, cryptoAddressesVerified: e.target.checked }))} /> I verified these addresses and networks are controlled by the platform.</label>
               </div>
             </div>
