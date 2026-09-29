@@ -27,6 +27,9 @@ const PaymentSettingsSchema = new Schema(
       instructions: { type: String, default: "" },
     },
     cryptoAddresses: { type: Schema.Types.Mixed, default: {} },
+    cryptoAddressesVerified: { type: Boolean, default: false },
+    giftCardRates: { type: Schema.Types.Mixed, default: { USD: 1 } },
+    giftCardFeePercent: { type: Number, default: 0 },
   },
   { timestamps: true }
 );

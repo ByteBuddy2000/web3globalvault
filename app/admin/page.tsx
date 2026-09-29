@@ -32,6 +32,17 @@ type User = {
 type Asset = { _id: string; symbol?: string; name?: string; type?: string; quantity?: number; };
 type Transaction = { _id: string; user?: string; type: string; amount: number; status: string; createdAt?: string; };
 type MedbedReg = { _id: string; name: string; amountXrp: number; status: string; };
+type AdminPaymentSettings = {
+  bank: { bankName: string; accountName: string; accountNumber: string; routingNumber: string; instructions: string };
+  card: { paymentLink: string; instructions: string };
+  paypal: { email: string; link: string; instructions: string };
+  giftcard: { recipient: string; instructions: string };
+  cashapp: { tag: string; instructions: string };
+  cryptoAddresses: Record<string, Record<string, string>>;
+  cryptoAddressesVerified: boolean;
+  giftCardRates: Record<string, number>;
+  giftCardFeePercent: number;
+};
 
 const NAV_ITEMS: { id: TabId; label: string; icon: React.ElementType }[] = [
   { id: "dashboard", label: "Dashboard", icon: BarChart3 },
@@ -84,10 +95,14 @@ export default function AdminPage() {
     giftcard: { recipient: "", instructions: "" },
     cashapp: { tag: "", instructions: "" },
     cryptoAddresses: {},
+    cryptoAddressesVerified: false,
+    giftCardRates: { USD: 1 },
+    giftCardFeePercent: 0,
   };
 
-  const [paymentSettings, setPaymentSettings] = useState(defaultPaymentSettings);
+  const [paymentSettings, setPaymentSettings] = useState<AdminPaymentSettings>(defaultPaymentSettings);
   const [cryptoAddressesText, setCryptoAddressesText] = useState("{}");
+  const [giftCardRatesText, setGiftCardRatesText] = useState('{"USD":1}');
   const [savingSettings, setSavingSettings] = useState(false);
   const [settingsStatus, setSettingsStatus] = useState("");
 
@@ -135,6 +150,7 @@ export default function AdminPage() {
       const settings = data?.settings || defaultPaymentSettings;
       setPaymentSettings({ ...defaultPaymentSettings, ...settings, cryptoAddresses: settings.cryptoAddresses || {} });
       setCryptoAddressesText(JSON.stringify(settings.cryptoAddresses || {}, null, 2));
+      setGiftCardRatesText(JSON.stringify(settings.giftCardRates || { USD: 1 }, null, 2));
     } catch (e) {
       console.error("Failed to load payment settings", e);
     }
@@ -155,9 +171,15 @@ export default function AdminPage() {
     setSettingsStatus("");
     try {
       const parsed = JSON.parse(cryptoAddressesText || "{}") as Record<string, Record<string, string>>;
+      const giftCardRates = JSON.parse(giftCardRatesText || "{}") as Record<string, number>;
+      if (Number(giftCardRates.USD) !== 1 || Object.values(giftCardRates).some((rate) => !Number.isFinite(Number(rate)) || Number(rate) <= 0)) {
+        throw new Error("Gift-card rates must be positive numbers and USD must equal 1");
+      }
+      if (paymentSettings.giftCardFeePercent < 0 || paymentSettings.giftCardFeePercent >= 100) throw new Error("Gift-card fee must be between 0 and 99.99%");
       const payload = {
         ...paymentSettings,
         cryptoAddresses: parsed,
+        giftCardRates,
       };
 
       const res = await fetch("/api/payment-settings", {
@@ -604,6 +626,11 @@ export default function AdminPage() {
                 <h2 className="text-lg font-bold">Gift Card</h2>
                 <input value={paymentSettings.giftcard.recipient} onChange={(e) => updatePaymentSetting("giftcard", "recipient", e.target.value)} placeholder="Gift card recipient" className="w-full px-3 py-2 rounded-lg bg-white/5 border border-border-default focus:border-primary outline-none text-sm" />
                 <textarea value={paymentSettings.giftcard.instructions} onChange={(e) => updatePaymentSetting("giftcard", "instructions", e.target.value)} rows={5} placeholder="Gift card instructions" className="w-full px-3 py-2 rounded-lg bg-white/5 border border-border-default focus:border-primary outline-none text-sm" />
+                <label className="block text-sm">USD exchange rate per currency unit</label>
+                <textarea value={giftCardRatesText} onChange={(e) => setGiftCardRatesText(e.target.value)} rows={4} placeholder='{"USD":1,"GBP":1.27,"EUR":1.08,"CAD":0.73}' className="w-full px-3 py-2 rounded-lg bg-white/5 border border-border-default focus:border-primary outline-none text-sm font-mono" />
+                <label className="block text-sm">Conversion fee (%)</label>
+                <input type="number" min="0" max="100" step="0.01" value={paymentSettings.giftCardFeePercent} onChange={(e) => setPaymentSettings((prev) => ({ ...prev, giftCardFeePercent: Number(e.target.value) }))} className="w-full px-3 py-2 rounded-lg bg-white/5 border border-border-default focus:border-primary outline-none text-sm" />
+                <p className="text-xs text-text-300">Rates are admin-entered USD conversion rates. Configure current rates before accepting non-USD gift cards.</p>
               </div>
 
               <div className="card p-4 space-y-3 md:col-span-2">
@@ -616,6 +643,7 @@ export default function AdminPage() {
                 <h2 className="text-lg font-bold">Crypto Addresses</h2>
                 <textarea value={cryptoAddressesText} onChange={(e) => setCryptoAddressesText(e.target.value)} rows={12} placeholder='{"BTC":{"Bitcoin":"..."}}' className="w-full px-3 py-2 rounded-lg bg-white/5 border border-border-default focus:border-primary outline-none text-sm font-mono" />
                 <p className="text-xs text-text-300">Use JSON like: {'{"BTC":{"Bitcoin":"wallet-address"}}'}</p>
+                <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={paymentSettings.cryptoAddressesVerified} onChange={(e) => setPaymentSettings((prev) => ({ ...prev, cryptoAddressesVerified: e.target.checked }))} /> I verified these addresses and networks are controlled by the platform.</label>
               </div>
             </div>
 

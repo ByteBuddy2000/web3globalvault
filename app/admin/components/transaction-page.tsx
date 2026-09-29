@@ -26,6 +26,23 @@ interface Transaction {
   walletAddress?: string;
   bankName?: string;
   accountNumber?: string;
+  paymentMethod?: string;
+  paymentReference?: string;
+  paymentVerified?: boolean;
+  paymentVerifiedBy?: string;
+  paymentVerifiedAt?: string;
+  paymentVerificationNote?: string;
+  originalAmount?: number;
+  originalCurrency?: string;
+  giftCardBrand?: string;
+  giftCardRegion?: string;
+  giftCardType?: string;
+  giftCardCode?: string;
+  giftCardProofFileId?: string;
+  giftCardVerifiedValue?: number;
+  giftCardConversionRate?: number;
+  giftCardFeePercent?: number;
+  cryptoTransactionHash?: string;
 }
 
 const STATUS_TABS = ["Pending", "Completed", "Approved", "Declined", "Failed"] as const;
@@ -52,6 +69,8 @@ export default function AdminTransactionsPage() {
   const [activeStatus, setActiveStatus] = useState<StatusTab>("Pending");
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
+  const [verifiedGiftCardAmounts, setVerifiedGiftCardAmounts] = useState<Record<string, string>>({});
+  const [verificationNotes, setVerificationNotes] = useState<Record<string, string>>({});
 
   const fetchTransactions = useCallback(async (status: StatusTab = activeStatus) => {
     setLoading(true);
@@ -90,6 +109,30 @@ export default function AdminTransactionsPage() {
       }
     } catch {
       toast.error("Error updating transaction");
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
+  const verifyPayment = async (transaction: Transaction) => {
+    setActionLoading(transaction._id);
+    try {
+      const res = await fetch("/api/admin/transactions", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          transactionId: transaction._id,
+          verifyPayment: true,
+          verificationNote: verificationNotes[transaction._id],
+          ...(transaction.paymentMethod === "giftcard" ? { verifiedGiftCardAmount: Number(verifiedGiftCardAmounts[transaction._id]) } : {}),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || "Payment verification failed");
+      toast.success(data.message || "Payment verified");
+      fetchTransactions(activeStatus);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Payment verification failed");
     } finally {
       setActionLoading(null);
     }
@@ -196,6 +239,19 @@ export default function AdminTransactionsPage() {
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-sm">
                       {[
                         ["Reference", tx.reference],
+                        tx.paymentMethod ? ["Payment Method", tx.paymentMethod] : null,
+                        tx.paymentReference ? ["Payment Reference", tx.paymentReference] : null,
+                        tx.paymentVerified !== undefined ? ["Payment Verified", tx.paymentVerified ? "Yes" : "No"] : null,
+                        tx.paymentVerifiedBy ? ["Verified By", tx.paymentVerifiedBy] : null,
+                        tx.paymentVerifiedAt ? ["Verified At", new Date(tx.paymentVerifiedAt).toLocaleString()] : null,
+                        tx.paymentVerificationNote ? ["Verification Note", tx.paymentVerificationNote] : null,
+                        tx.originalAmount !== undefined ? ["Submitted Value", `${tx.originalCurrency || ""} ${tx.originalAmount}`] : null,
+                        tx.giftCardBrand ? ["Gift Card", `${tx.giftCardBrand} / ${tx.giftCardRegion} / ${tx.giftCardType}`] : null,
+                        tx.giftCardCode ? ["Gift Card Code", tx.giftCardCode] : null,
+                        tx.giftCardVerifiedValue !== undefined ? ["Verified Card Value", `${tx.originalCurrency} ${tx.giftCardVerifiedValue}`] : null,
+                        tx.giftCardConversionRate !== undefined ? ["USD Rate", String(tx.giftCardConversionRate)] : null,
+                        tx.giftCardFeePercent !== undefined ? ["Conversion Fee", `${tx.giftCardFeePercent}%`] : null,
+                        tx.cryptoTransactionHash ? ["Blockchain Hash", tx.cryptoTransactionHash] : null,
                         ["Created", new Date(tx.createdAt).toLocaleString()],
                         ["Amount", `$${tx.amount.toLocaleString()}`],
                         tx.fee ? ["Fee", `$${tx.fee} ${tx.feeLabel || ""}`] : null,
@@ -221,9 +277,32 @@ export default function AdminTransactionsPage() {
                       </div>
                     )}
 
+                    {tx.giftCardProofFileId && (
+                      <a href={`/api/deposits/proof?fileId=${encodeURIComponent(tx.giftCardProofFileId)}`} target="_blank" rel="noreferrer" className="text-sm text-primary underline">
+                        View gift-card proof
+                      </a>
+                    )}
+
                     {/* Actions — only for Pending */}
                     {tx.status === "Pending" && (
                       <div className="flex flex-wrap gap-2 justify-end pt-2 border-t border-border-default">
+                        {!tx.paymentVerified && tx.type === "Deposit" && (
+                          <div className="w-full flex flex-wrap items-end justify-end gap-2">
+                            <label className="text-xs text-text-200">
+                              How was payment checked?
+                              <input type="text" minLength={8} maxLength={500} value={verificationNotes[tx._id] || ""} onChange={(event) => setVerificationNotes((previous) => ({ ...previous, [tx._id]: event.target.value }))} className="mt-1 block w-64 px-3 py-2 rounded-lg bg-white/5 border border-border-default text-sm" placeholder="Provider dashboard, receipt, on-chain status..." />
+                            </label>
+                            {tx.paymentMethod === "giftcard" && (
+                              <label className="text-xs text-text-200">
+                                Verified value ({tx.originalCurrency})
+                                <input type="number" min="0.01" max={tx.originalAmount} step="0.01" value={verifiedGiftCardAmounts[tx._id] || ""} onChange={(event) => setVerifiedGiftCardAmounts((previous) => ({ ...previous, [tx._id]: event.target.value }))} className="mt-1 block w-40 px-3 py-2 rounded-lg bg-white/5 border border-border-default text-sm" />
+                              </label>
+                            )}
+                            <button onClick={() => verifyPayment(tx)} disabled={actionLoading === tx._id || (verificationNotes[tx._id] || "").trim().length < 8 || (tx.paymentMethod === "giftcard" && !verifiedGiftCardAmounts[tx._id])} className="px-4 py-2 text-sm rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-300 hover:bg-amber-500/25 transition disabled:opacity-50">
+                              {actionLoading === tx._id ? "Verifying..." : "Mark Payment Verified"}
+                            </button>
+                          </div>
+                        )}
                         <button
                           onClick={() => updateStatus(tx._id, "Declined")}
                           disabled={actionLoading === tx._id}
@@ -233,15 +312,19 @@ export default function AdminTransactionsPage() {
                         </button>
                         <button
                           onClick={() => updateStatus(tx._id, "Approved")}
-                          disabled={actionLoading === tx._id}
+                          title={!tx.paymentVerified && tx.type === "Deposit" ? "Verify payment first" : undefined}
+                          aria-disabled={!tx.paymentVerified && tx.type === "Deposit"}
                           className="flex items-center gap-1.5 px-4 py-2 text-sm rounded-lg bg-blue-500/15 border border-blue-500/30 text-blue-400 hover:bg-blue-500/25 transition disabled:opacity-50"
+                          disabled={!tx.paymentVerified && tx.type === "Deposit" || actionLoading === tx._id}
                         >
                           <CheckCircle className="w-4 h-4" />
                           {actionLoading === tx._id ? "Updating..." : "Approve"}
                         </button>
                         <button
                           onClick={() => updateStatus(tx._id, "Completed")}
-                          disabled={actionLoading === tx._id}
+                          title={!tx.paymentVerified && tx.type === "Deposit" ? "Verify payment first" : undefined}
+                          aria-disabled={!tx.paymentVerified && tx.type === "Deposit"}
+                          disabled={!tx.paymentVerified && tx.type === "Deposit" || actionLoading === tx._id}
                           className="flex items-center gap-1.5 px-4 py-2 text-sm rounded-lg bg-green-500/15 border border-green-500/30 text-green-400 hover:bg-green-500/25 transition disabled:opacity-50"
                         >
                           <CheckCircle className="w-4 h-4" /> Complete

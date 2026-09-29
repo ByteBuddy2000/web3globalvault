@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getToken } from "next-auth/jwt";
 import connectDB from "@/lib/mongodb";
 import PaymentSettings from "@/models/PaymentSettings";
+import { isValidCryptoAddress } from "@/lib/cryptoAddressValidation";
 
 const DEFAULT_SETTINGS = {
   bank: {
@@ -29,6 +30,9 @@ const DEFAULT_SETTINGS = {
     instructions: "",
   },
   cryptoAddresses: {},
+  cryptoAddressesVerified: false,
+  giftCardRates: { USD: 1 },
+  giftCardFeePercent: 0,
 };
 
 function normalizeSettings(input: any) {
@@ -40,6 +44,9 @@ function normalizeSettings(input: any) {
     giftcard: { ...DEFAULT_SETTINGS.giftcard, ...(safe.giftcard || {}) },
     cashapp: { ...DEFAULT_SETTINGS.cashapp, ...(safe.cashapp || {}) },
     cryptoAddresses: safe.cryptoAddresses && typeof safe.cryptoAddresses === "object" ? safe.cryptoAddresses : {},
+    cryptoAddressesVerified: safe.cryptoAddressesVerified === true,
+    giftCardRates: safe.giftCardRates && typeof safe.giftCardRates === "object" ? safe.giftCardRates : { USD: 1 },
+    giftCardFeePercent: Number.isFinite(Number(safe.giftCardFeePercent)) ? Math.min(100, Math.max(0, Number(safe.giftCardFeePercent))) : 0,
   };
 }
 
@@ -65,6 +72,22 @@ export async function POST(req: NextRequest) {
 
     const body = await req.json();
     const settings = normalizeSettings(body?.settings || body || {});
+    if (Number(settings.giftCardRates.USD) !== 1 || Number(settings.giftCardFeePercent) >= 100) {
+      return NextResponse.json({ message: "USD rate must equal 1 and gift-card fee must be less than 100%" }, { status: 400 });
+    }
+    if (settings.cryptoAddressesVerified) {
+      const entries = Object.entries(settings.cryptoAddresses as Record<string, Record<string, unknown>>);
+      if (!entries.length) {
+        return NextResponse.json({ message: "Add crypto addresses before marking them verified" }, { status: 400 });
+      }
+      for (const [coin, networks] of entries) {
+        for (const [network, rawAddress] of Object.entries(networks || {})) {
+          if (typeof rawAddress !== "string" || !isValidCryptoAddress(network, rawAddress, coin)) {
+            return NextResponse.json({ message: `Invalid or unsupported ${coin} address for ${network}` }, { status: 400 });
+          }
+        }
+      }
+    }
 
     const doc = await PaymentSettings.findOneAndUpdate(
       {},

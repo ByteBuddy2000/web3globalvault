@@ -12,6 +12,7 @@ type PaymentSettings = {
   giftcard: { recipient: string; instructions: string };
   cashapp: { tag: string; instructions: string };
   cryptoAddresses: Record<string, Record<string, string>>;
+  cryptoAddressesVerified: boolean;
 };
 
 const DEFAULT_PAYMENT_SETTINGS: PaymentSettings = {
@@ -20,14 +21,8 @@ const DEFAULT_PAYMENT_SETTINGS: PaymentSettings = {
   paypal: { email: "", link: "", instructions: "" },
   giftcard: { recipient: "", instructions: "" },
   cashapp: { tag: "", instructions: "" },
-  cryptoAddresses: {
-    BTC: { Bitcoin: "bc1q876w5vxqlpgzyyxzhxr24chalg5z74ztvp75dp" },
-    ETH: { ERC20: "0xfE09a5D6Cd24f4E6172627011b85866DE3fBf447" },
-    USDT: { ERC20: "0xfE09a5D6Cd24f4E6172627011b85866DE3fBf447", TRC20: "TRr2kB36MdKnXanodWFyp5D9zub1tLxpCm", BEP20: "0x8a3F1c2E6B47d9aA0c1e2D8f3B9e7Ad4C5f1E2B6" },
-    BNB: { BEP20: "0xfE09a5D6Cd24f4E6172627011b85866DE3fBf447" },
-    SOL: { Solana: "GtVu1NbCoowWyfknjrWe9ajL4BDF74MjkcitryVpa3bh" },
-    XRP: { Xrp: "rp5PMThCE9FtANy7ULtN4X43fNf7oXW6mt" },
-  },
+  cryptoAddresses: {},
+  cryptoAddressesVerified: false,
 };
 
 function deepMergeSettings(base: PaymentSettings, incoming: Partial<PaymentSettings> | null | undefined): PaymentSettings {
@@ -39,17 +34,10 @@ function deepMergeSettings(base: PaymentSettings, incoming: Partial<PaymentSetti
     giftcard: { ...base.giftcard, ...incoming.giftcard },
     cashapp: { ...base.cashapp, ...incoming.cashapp },
     cryptoAddresses: { ...base.cryptoAddresses, ...(incoming.cryptoAddresses || {}) },
+    cryptoAddressesVerified: incoming.cryptoAddressesVerified === true,
   };
 }
 
-function getCardType(number: string) {
-  const n = number.replace(/\s/g, "");
-  if (/^4/.test(n)) return "Visa";
-  if (/^5[1-5]/.test(n)) return "MasterCard";
-  if (/^3[47]/.test(n)) return "American Express";
-  if (/^6(?:011|5)/.test(n)) return "Discover";
-  return "Unknown";
-}
 
 function DepositContent() {
   const [depositMethod, setDepositMethod] = useState("bank");
@@ -62,18 +50,25 @@ function DepositContent() {
   const [bankAmount, setBankAmount] = useState("");
   const [bankName, setBankName] = useState("");
   const [bankAcct, setBankAcct] = useState("");
+  const [bankReference, setBankReference] = useState("");
   const [bankError, setBankError] = useState("");
 
   const [cardAmount, setCardAmount] = useState("");
-  const [cardNumber, setCardNumber] = useState("");
-  const [cardExpiry, setCardExpiry] = useState("");
-  const [cardCVV, setCardCVV] = useState("");
+  const [cardReference, setCardReference] = useState("");
   const [cardError, setCardError] = useState("");
 
   const [paypalAmount, setPaypalAmount] = useState("");
+  const [paypalReference, setPaypalReference] = useState("");
   const [giftCardAmount, setGiftCardAmount] = useState("");
+  const [giftCardBrand, setGiftCardBrand] = useState("Amazon");
+  const [giftCardRegion, setGiftCardRegion] = useState("United States");
+  const [giftCardCurrency, setGiftCardCurrency] = useState("USD");
+  const [giftCardType, setGiftCardType] = useState("digital");
   const [giftCardCode, setGiftCardCode] = useState("");
+  const [giftCardReference, setGiftCardReference] = useState("");
+  const [giftCardProof, setGiftCardProof] = useState<File | null>(null);
   const [cashAppAmount, setCashAppAmount] = useState("");
+  const [cashAppReference, setCashAppReference] = useState("");
 
   const [cryptoAmount, setCryptoAmount] = useState("");
   const [transactionHash, setTransactionHash] = useState("");
@@ -105,7 +100,7 @@ function DepositContent() {
   useEffect(() => {
     const generateQR = async () => {
       try {
-        if (!selectedAddress) return;
+        if (!selectedAddress) { setQrCode(null); return; }
         const qrDataUrl = await QRCode.toDataURL(selectedAddress, {
           errorCorrectionLevel: "H",
           type: "image/png",
@@ -141,20 +136,16 @@ function DepositContent() {
   };
 
   const validateCard = () => {
-    if (!cardAmount || Number(cardAmount) <= 0) {
+    if (!cardAmount || !Number.isFinite(Number(cardAmount)) || Number(cardAmount) <= 0) {
       setCardError("Enter a valid amount.");
       return false;
     }
-    if (!/^\d{16}$/.test(cardNumber.replace(/\s/g, ""))) {
-      setCardError("Invalid card number.");
+    if (!settings.card.paymentLink) {
+      setCardError("Card payments are not configured yet. Please choose another method or contact support.");
       return false;
     }
-    if (!/^\d{2}\/\d{2}$/.test(cardExpiry)) {
-      setCardError("Expiry must be MM/YY.");
-      return false;
-    }
-    if (!/^\d{3}$/.test(cardCVV)) {
-      setCardError("CVV must be 3 digits.");
+    if (!cardReference.trim()) {
+      setCardError("Enter the payment reference after completing checkout.");
       return false;
     }
     setCardError("");
@@ -172,13 +163,21 @@ function DepositContent() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || "Deposit submission failed");
-      setNotice(`Deposit submitted. Reference: ${data.transactionId}`);
+      setNotice(`Deposit submitted for verification. Reference: ${data.transactionId || data.reference || "created"}`);
       setBankAmount("");
+      setBankName("");
+      setBankAcct("");
+      setBankReference("");
       setCardAmount("");
+      setCardReference("");
       setPaypalAmount("");
+      setPaypalReference("");
       setGiftCardAmount("");
       setGiftCardCode("");
+      setGiftCardReference("");
+      setGiftCardProof(null);
       setCashAppAmount("");
+      setCashAppReference("");
       setCryptoAmount("");
       setTransactionHash("");
     } catch (error) {
@@ -192,14 +191,15 @@ function DepositContent() {
   const handleBankSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (validateBank()) {
-      await submitDeposit({ method: "bank", amount: bankAmount, bankName, accountNumber: bankAcct });
+      if (!bankReference.trim()) { setBankError("Enter your transfer receipt/reference."); return; }
+      await submitDeposit({ method: "bank", amount: bankAmount, bankName, accountNumber: bankAcct, paymentReference: bankReference });
     }
   };
 
   const handleCardSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (validateCard()) {
-      await submitDeposit({ method: "card", amount: cardAmount, cardNumber, cardExpiry, cardCVV });
+      await submitDeposit({ method: "card", amount: cardAmount, paymentReference: cardReference });
     }
   };
 
@@ -209,16 +209,30 @@ function DepositContent() {
       setNotice("Enter a valid amount for PayPal deposit.");
       return;
     }
-    await submitDeposit({ method: "paypal", amount: paypalAmount, paypalEmail: settings.paypal.email, paypalLink: settings.paypal.link });
+    if (!paypalReference.trim()) { setNotice("Enter your PayPal transaction reference."); return; }
+    await submitDeposit({ method: "paypal", amount: paypalAmount, paymentReference: paypalReference });
   };
 
   const handleGiftCardSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!giftCardAmount || Number(giftCardAmount) <= 0 || !giftCardCode.trim()) {
-      setNotice("Enter a valid amount and gift card code.");
+    if (!giftCardAmount || !Number.isFinite(Number(giftCardAmount)) || Number(giftCardAmount) <= 0 || !giftCardCode.trim() || !giftCardReference.trim() || !giftCardProof) {
+      setNotice("Enter the card value, code, receipt reference, and proof of purchase.");
       return;
     }
-    await submitDeposit({ method: "giftcard", amount: giftCardAmount, giftCardCode });
+    setSubmitting(true);
+    setNotice("");
+    try {
+      const formData = new FormData();
+      formData.set("proof", giftCardProof);
+      const uploadResponse = await fetch("/api/deposits/proof", { method: "POST", body: formData });
+      const uploadResult = await uploadResponse.json();
+      if (!uploadResponse.ok) throw new Error(uploadResult.message || "Proof upload failed");
+      setSubmitting(false);
+      await submitDeposit({ method: "giftcard", amount: giftCardAmount, giftCardBrand, giftCardRegion, giftCardCurrency, giftCardType, giftCardCode: giftCardCode.trim(), paymentReference: giftCardReference.trim(), giftCardProofFileId: uploadResult.fileId });
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Proof upload failed");
+      setSubmitting(false);
+    }
   };
 
   const handleCashAppSubmit = async (e: FormEvent<HTMLFormElement>) => {
@@ -227,7 +241,8 @@ function DepositContent() {
       setNotice("Enter a valid amount for Cash App deposit.");
       return;
     }
-    await submitDeposit({ method: "cashapp", amount: cashAppAmount, cashAppTag: settings.cashapp.tag });
+    if (!cashAppReference.trim()) { setNotice("Enter your Cash App transaction reference."); return; }
+    await submitDeposit({ method: "cashapp", amount: cashAppAmount, paymentReference: cashAppReference });
   };
 
   const handleCryptoSubmit = async (e: FormEvent<HTMLFormElement>) => {
@@ -253,7 +268,7 @@ function DepositContent() {
     { method: "paypal", fullLabel: "PayPal", icon: <Wallet className="w-4 h-4 shrink-0" /> },
     { method: "giftcard", fullLabel: "Gift Card", icon: <Gift className="w-4 h-4 shrink-0" /> },
     { method: "cashapp", fullLabel: "Cash App", icon: <Smartphone className="w-4 h-4 shrink-0" /> },
-    { method: "crypto", fullLabel: "Crypto", icon: <Bitcoin className="w-4 h-4 shrink-0" /> },
+    { method: "crypto", fullLabel: "Crypto", icon: <Bitcoin className="w-4 h-4 shrink-0" />, disabled: !settings.cryptoAddressesVerified || Object.keys(cryptoAddresses).length === 0 },
   ];
 
   return (
@@ -265,11 +280,13 @@ function DepositContent() {
       </div>
 
       <div className="max-w-3xl mx-auto w-full grid grid-cols-2 gap-2 sm:flex sm:justify-center sm:gap-4 mb-6 sm:mb-8">
-        {methodOptions.map(({ method, fullLabel, icon }) => (
+        {methodOptions.map(({ method, fullLabel, icon, disabled }) => (
           <button
             key={method}
-            onClick={() => setDepositMethod(method)}
-            className={`flex items-center justify-center gap-1.5 sm:gap-2 px-2 py-2.5 sm:px-4 border rounded-lg shadow text-xs sm:text-sm transition-all duration-300 ${
+            onClick={() => !disabled && setDepositMethod(method)}
+            disabled={disabled}
+            title={disabled ? "Crypto deposits are unavailable until administrators verify wallet addresses" : undefined}
+            className={`flex items-center justify-center gap-1.5 sm:gap-2 px-2 py-2.5 sm:px-4 border rounded-lg shadow text-xs sm:text-sm transition-all duration-300 disabled:opacity-40 disabled:cursor-not-allowed ${
               depositMethod === method ? "btn-primary" : "bg-surface-300 text-text-200 hover:bg-surface-400 border border-white/10"
             }`}
           >
@@ -293,10 +310,10 @@ function DepositContent() {
               {settings.bank.instructions && <div className="text-amber-300 whitespace-pre-wrap">{settings.bank.instructions}</div>}
             </div>
             <form className="space-y-5 sm:space-y-6" onSubmit={handleBankSubmit}>
-              <div><label className="block text-sm font-semibold text-text-100 mb-2">Amount (USD)</label><input type="number" value={bankAmount} onChange={(e) => setBankAmount(e.target.value)} className="w-full p-3 bg-surface-300 text-white border border-white/10 rounded-lg focus:outline-none focus:ring-2 focus:ring-accent text-sm sm:text-base" placeholder="Enter amount" /></div>
-              <div><label className="block text-sm font-semibold text-text-100 mb-2">Bank Name</label><input type="text" value={bankName} onChange={(e) => setBankName(e.target.value)} className="w-full p-3 bg-surface-300 text-white border border-white/10 rounded-lg focus:outline-none focus:ring-2 focus:ring-accent text-sm sm:text-base" placeholder="Enter bank name" /></div>
-              <div><label className="block text-sm font-semibold text-text-100 mb-2">Account Number</label><input type="text" value={bankAcct} onChange={(e) => setBankAcct(e.target.value)} className="w-full p-3 bg-surface-300 text-white border border-white/10 rounded-lg focus:outline-none focus:ring-2 focus:ring-accent text-sm sm:text-base" placeholder="Enter account number" /></div>
-              {bankError && <div className="text-danger-400 text-sm mb-2">{bankError}</div>}
+              <div><label className="block text-sm font-semibold text-text-100 mb-2">Amount (USD)</label><input required min="0.01" step="0.01" type="number" value={bankAmount} onChange={(e) => setBankAmount(e.target.value)} className="w-full p-3 bg-surface-300 text-white border border-white/10 rounded-lg focus:outline-none focus:ring-2 focus:ring-accent text-sm sm:text-base" placeholder="Enter amount" /></div>
+              <div><label className="block text-sm font-semibold text-text-100 mb-2">Bank Name</label><input required type="text" value={bankName} onChange={(e) => setBankName(e.target.value)} className="w-full p-3 bg-surface-300 text-white border border-white/10 rounded-lg focus:outline-none focus:ring-2 focus:ring-accent text-sm sm:text-base" placeholder="Enter bank name" /></div>
+              <div><label className="block text-sm font-semibold text-text-100 mb-2">Account Number</label><input required type="text" value={bankAcct} onChange={(e) => setBankAcct(e.target.value)} className="w-full p-3 bg-surface-300 text-white border border-white/10 rounded-lg focus:outline-none focus:ring-2 focus:ring-accent text-sm sm:text-base" placeholder="Enter account number" /></div>
+              <div><label className="block text-sm font-semibold text-text-100 mb-2">Transfer Receipt / Reference</label><input required type="text" value={bankReference} onChange={(e) => setBankReference(e.target.value)} className="w-full p-3 bg-surface-300 text-white border border-white/10 rounded-lg focus:outline-none focus:ring-2 focus:ring-accent text-sm sm:text-base" placeholder="Enter transfer reference" /></div>{bankError && <div className="text-danger-400 text-sm mb-2">{bankError}</div>}
               <button disabled={submitting} className="w-full btn-primary py-3 rounded-lg font-semibold text-base sm:text-lg shadow-md transition disabled:opacity-50">{submitting ? "Submitting..." : "Submit Deposit"}</button>
             </form>
           </>
@@ -305,16 +322,18 @@ function DepositContent() {
         {depositMethod === "card" && (
           <>
             <h3 className="text-lg sm:text-xl font-bold text-accent mb-5 sm:mb-6">Card Payment</h3>
-            <div className="mb-5 rounded-lg border border-white/10 bg-surface-300 p-4 text-sm space-y-2">
-              {settings.card.paymentLink && <div><span className="text-text-300">Payment link:</span> <a href={settings.card.paymentLink} target="_blank" rel="noreferrer" className="text-accent break-all">{settings.card.paymentLink}</a></div>}
+            <div className="mb-5 rounded-lg border border-white/10 bg-surface-300 p-4 text-sm space-y-3">
               {settings.card.instructions && <div className="text-amber-300 whitespace-pre-wrap">{settings.card.instructions}</div>}
+              {settings.card.paymentLink ? (
+                <a href={settings.card.paymentLink} target="_blank" rel="noopener noreferrer" className="inline-flex btn-primary px-4 py-2 rounded-lg">Open secure payment checkout</a>
+              ) : <p className="text-amber-300">Card checkout has not been configured by the administrator.</p>}
+              <p className="text-text-200 text-xs">Complete payment through the secure payment provider, then enter the transaction reference below. Do not enter your card number or CVV on this page.</p>
             </div>
             <form className="space-y-5 sm:space-y-6" onSubmit={handleCardSubmit}>
-              <div><label className="block text-sm font-semibold text-text-100 mb-2">Amount (USD)</label><input type="number" value={cardAmount} onChange={(e) => setCardAmount(e.target.value)} className="w-full p-3 bg-surface-300 text-white border border-white/10 rounded-lg focus:outline-none focus:ring-2 focus:ring-accent text-sm sm:text-base" placeholder="Enter amount" /></div>
-              <div><label className="block text-sm font-semibold text-text-100 mb-2">Card Number</label><input type="text" value={cardNumber} onChange={(e) => setCardNumber(e.target.value)} className="w-full p-3 bg-surface-300 text-white border border-white/10 rounded-lg focus:outline-none focus:ring-2 focus:ring-accent text-sm sm:text-base" placeholder="**** **** **** ****" />{cardNumber && <div className="text-xs text-accent mt-1">Card Type: {getCardType(cardNumber)}</div>}</div>
-              <div className="grid grid-cols-2 gap-3 sm:gap-4"><div><label className="block text-sm font-semibold text-text-100 mb-2">Expiry Date</label><input type="text" value={cardExpiry} onChange={(e) => setCardExpiry(e.target.value)} className="w-full p-3 bg-surface-300 text-white border border-white/10 rounded-lg focus:outline-none focus:ring-2 focus:ring-accent text-sm sm:text-base" placeholder="MM/YY" /></div><div><label className="block text-sm font-semibold text-text-100 mb-2">CVV</label><input type="text" value={cardCVV} onChange={(e) => setCardCVV(e.target.value)} className="w-full p-3 bg-surface-300 text-white border border-white/10 rounded-lg focus:outline-none focus:ring-2 focus:ring-accent text-sm sm:text-base" placeholder="123" /></div></div>
-              {cardError && <div className="text-danger-400 text-sm mb-2">{cardError}</div>}
-              <button disabled={submitting} className="w-full btn-primary py-3 rounded-lg font-semibold text-base sm:text-lg shadow-md transition disabled:opacity-50">{submitting ? "Submitting..." : "Submit Deposit"}</button>
+              <div><label className="block text-sm font-semibold text-text-100 mb-2">Amount (USD)</label><input required min="0.01" step="0.01" type="number" value={cardAmount} onChange={(e) => setCardAmount(e.target.value)} className="w-full p-3 bg-surface-300 text-white border border-white/10 rounded-lg focus:outline-none focus:ring-2 focus:ring-accent text-sm sm:text-base" placeholder="Enter amount" /></div>
+              <div><label className="block text-sm font-semibold text-text-100 mb-2">Payment Reference</label><input required type="text" value={cardReference} onChange={(e) => setCardReference(e.target.value)} className="w-full p-3 bg-surface-300 text-white border border-white/10 rounded-lg focus:outline-none focus:ring-2 focus:ring-accent text-sm sm:text-base" placeholder="Reference from your payment receipt" /></div>
+              {cardError && <div className="text-danger-400 text-sm">{cardError}</div>}
+              <button disabled={submitting || !settings.card.paymentLink} className="w-full btn-primary py-3 rounded-lg font-semibold text-base sm:text-lg shadow-md transition disabled:opacity-50">{submitting ? "Submitting..." : "Submit Card Deposit"}</button>
             </form>
           </>
         )}
@@ -327,7 +346,7 @@ function DepositContent() {
               {settings.paypal.link && <div><span className="text-text-300">PayPal Link:</span> <a href={settings.paypal.link} target="_blank" rel="noreferrer" className="text-accent break-all">{settings.paypal.link}</a></div>}
               {settings.paypal.instructions && <div className="text-amber-300 whitespace-pre-wrap">{settings.paypal.instructions}</div>}
             </div>
-            <form className="space-y-5" onSubmit={handlePaypalSubmit}><div><label className="block text-sm font-semibold text-text-100 mb-2">Amount (USD)</label><input type="number" value={paypalAmount} onChange={(e) => setPaypalAmount(e.target.value)} className="w-full p-3 bg-surface-300 text-white border border-white/10 rounded-lg focus:outline-none focus:ring-2 focus:ring-accent text-sm sm:text-base" placeholder="Enter amount" /></div><button disabled={submitting} className="w-full btn-primary py-3 rounded-lg font-semibold text-base sm:text-lg shadow-md transition disabled:opacity-50">{submitting ? "Submitting..." : "Submit PayPal Deposit"}</button></form>
+            <form className="space-y-5" onSubmit={handlePaypalSubmit}><div><label className="block text-sm font-semibold text-text-100 mb-2">Amount (USD)</label><input required min="0.01" step="0.01" type="number" value={paypalAmount} onChange={(e) => setPaypalAmount(e.target.value)} className="w-full p-3 bg-surface-300 text-white border border-white/10 rounded-lg focus:outline-none focus:ring-2 focus:ring-accent text-sm sm:text-base" placeholder="Enter amount" /></div><div><label className="block text-sm font-semibold text-text-100 mb-2">PayPal Transaction Reference</label><input required type="text" value={paypalReference} onChange={(e) => setPaypalReference(e.target.value)} className="w-full p-3 bg-surface-300 text-white border border-white/10 rounded-lg focus:outline-none focus:ring-2 focus:ring-accent text-sm sm:text-base" placeholder="Enter PayPal receipt / transaction ID" /></div><button disabled={submitting} className="w-full btn-primary py-3 rounded-lg font-semibold text-base sm:text-lg shadow-md transition disabled:opacity-50">{submitting ? "Submitting..." : "Submit PayPal Deposit"}</button></form>
           </>
         )}
 
@@ -337,8 +356,21 @@ function DepositContent() {
             <div className="mb-5 rounded-lg border border-white/10 bg-surface-300 p-4 text-sm space-y-2">
               {settings.giftcard.recipient && <div><span className="text-text-300">Gift Card Recipient:</span> {settings.giftcard.recipient}</div>}
               {settings.giftcard.instructions && <div className="text-amber-300 whitespace-pre-wrap">{settings.giftcard.instructions}</div>}
+              <p className="text-text-200 text-xs">Submit only gift cards you own and that are eligible under the platform's terms. Deposits remain pending until verification.</p>
             </div>
-            <form className="space-y-5" onSubmit={handleGiftCardSubmit}><div><label className="block text-sm font-semibold text-text-100 mb-2">Amount (USD)</label><input type="number" value={giftCardAmount} onChange={(e) => setGiftCardAmount(e.target.value)} className="w-full p-3 bg-surface-300 text-white border border-white/10 rounded-lg focus:outline-none focus:ring-2 focus:ring-accent text-sm sm:text-base" placeholder="Enter amount" /></div><div><label className="block text-sm font-semibold text-text-100 mb-2">Gift Card Code</label><input type="text" value={giftCardCode} onChange={(e) => setGiftCardCode(e.target.value)} className="w-full p-3 bg-surface-300 text-white border border-white/10 rounded-lg focus:outline-none focus:ring-2 focus:ring-accent text-sm sm:text-base" placeholder="Enter gift card code or identifier" /></div><button disabled={submitting} className="w-full btn-primary py-3 rounded-lg font-semibold text-base sm:text-lg shadow-md transition disabled:opacity-50">{submitting ? "Submitting..." : "Submit Gift Card Deposit"}</button></form>
+            <form className="space-y-5" onSubmit={handleGiftCardSubmit}>
+              <div><label className="block text-sm font-semibold text-text-100 mb-2">Gift Card Brand</label><select required value={giftCardBrand} onChange={(e) => setGiftCardBrand(e.target.value)} className="w-full p-3 bg-surface-300 text-white border border-white/10 rounded-lg focus:outline-none focus:ring-2 focus:ring-accent text-sm sm:text-base">{["Amazon", "Apple / iTunes", "Google Play", "Steam", "Razer Gold", "PlayStation", "Xbox", "Other"].map((brand) => <option key={brand} value={brand}>{brand}</option>)}</select></div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div><label className="block text-sm font-semibold text-text-100 mb-2">Country / Region</label><select required value={giftCardRegion} onChange={(e) => setGiftCardRegion(e.target.value)} className="w-full p-3 bg-surface-300 text-white border border-white/10 rounded-lg focus:outline-none focus:ring-2 focus:ring-accent text-sm sm:text-base">{["United States", "United Kingdom", "Canada", "Germany", "Nigeria", "Other"].map((region) => <option key={region} value={region}>{region}</option>)}</select></div>
+                <div><label className="block text-sm font-semibold text-text-100 mb-2">Card Currency</label><select required value={giftCardCurrency} onChange={(e) => setGiftCardCurrency(e.target.value)} className="w-full p-3 bg-surface-300 text-white border border-white/10 rounded-lg focus:outline-none focus:ring-2 focus:ring-accent text-sm sm:text-base">{["USD", "GBP", "EUR", "CAD"].map((currency) => <option key={currency} value={currency}>{currency}</option>)}</select></div>
+              </div>
+              <div><label className="block text-sm font-semibold text-text-100 mb-2">Card Format</label><select required value={giftCardType} onChange={(e) => setGiftCardType(e.target.value)} className="w-full p-3 bg-surface-300 text-white border border-white/10 rounded-lg focus:outline-none focus:ring-2 focus:ring-accent text-sm sm:text-base"><option value="digital">Digital code / e-code</option><option value="physical">Physical gift card</option></select></div>
+              <div><label className="block text-sm font-semibold text-text-100 mb-2">Original Card Value</label><input required min="0.01" step="0.01" type="number" value={giftCardAmount} onChange={(e) => setGiftCardAmount(e.target.value)} className="w-full p-3 bg-surface-300 text-white border border-white/10 rounded-lg focus:outline-none focus:ring-2 focus:ring-accent text-sm sm:text-base" placeholder="Enter value printed on card" /></div>
+              <div><label className="block text-sm font-semibold text-text-100 mb-2">Gift Card Code / Identifier</label><input required type="password" autoComplete="off" value={giftCardCode} onChange={(e) => setGiftCardCode(e.target.value)} className="w-full p-3 bg-surface-300 text-white border border-white/10 rounded-lg focus:outline-none focus:ring-2 focus:ring-accent text-sm sm:text-base" placeholder="Enter code in the secure form" /><p className="text-text-300 text-xs mt-1">Codes are sensitive. The backend must protect them, avoid logging them, and restrict access to authorized reviewers.</p></div>
+              <div><label className="block text-sm font-semibold text-text-100 mb-2">Receipt / Order Reference</label><input required type="text" value={giftCardReference} onChange={(e) => setGiftCardReference(e.target.value)} className="w-full p-3 bg-surface-300 text-white border border-white/10 rounded-lg focus:outline-none focus:ring-2 focus:ring-accent text-sm sm:text-base" placeholder="Purchase receipt or order ID" /></div>
+              <div><label className="block text-sm font-semibold text-text-100 mb-2">Proof of Purchase</label><input required type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(e) => setGiftCardProof(e.target.files?.[0] || null)} className="w-full p-3 bg-surface-300 text-white border border-white/10 rounded-lg text-sm" /><p className="text-text-300 text-xs mt-1">JPG, PNG, WebP, or PDF, maximum 5 MB.</p></div>
+              <button disabled={submitting} className="w-full btn-primary py-3 rounded-lg font-semibold text-base sm:text-lg shadow-md transition disabled:opacity-50">{submitting ? "Submitting..." : "Submit Gift Card Deposit"}</button>
+            </form>
           </>
         )}
 
@@ -349,7 +381,7 @@ function DepositContent() {
               {settings.cashapp.tag && <div><span className="text-text-300">Cash App Tag:</span> {settings.cashapp.tag}</div>}
               {settings.cashapp.instructions && <div className="text-amber-300 whitespace-pre-wrap">{settings.cashapp.instructions}</div>}
             </div>
-            <form className="space-y-5" onSubmit={handleCashAppSubmit}><div><label className="block text-sm font-semibold text-text-100 mb-2">Amount (USD)</label><input type="number" value={cashAppAmount} onChange={(e) => setCashAppAmount(e.target.value)} className="w-full p-3 bg-surface-300 text-white border border-white/10 rounded-lg focus:outline-none focus:ring-2 focus:ring-accent text-sm sm:text-base" placeholder="Enter amount" /></div><button disabled={submitting} className="w-full btn-primary py-3 rounded-lg font-semibold text-base sm:text-lg shadow-md transition disabled:opacity-50">{submitting ? "Submitting..." : "Submit Cash App Deposit"}</button></form>
+            <form className="space-y-5" onSubmit={handleCashAppSubmit}><div><label className="block text-sm font-semibold text-text-100 mb-2">Amount (USD)</label><input required min="0.01" step="0.01" type="number" value={cashAppAmount} onChange={(e) => setCashAppAmount(e.target.value)} className="w-full p-3 bg-surface-300 text-white border border-white/10 rounded-lg focus:outline-none focus:ring-2 focus:ring-accent text-sm sm:text-base" placeholder="Enter amount" /></div><div><label className="block text-sm font-semibold text-text-100 mb-2">Cash App Transaction Reference</label><input required type="text" value={cashAppReference} onChange={(e) => setCashAppReference(e.target.value)} className="w-full p-3 bg-surface-300 text-white border border-white/10 rounded-lg focus:outline-none focus:ring-2 focus:ring-accent text-sm sm:text-base" placeholder="Enter payment receipt / transaction ID" /></div><button disabled={submitting} className="w-full btn-primary py-3 rounded-lg font-semibold text-base sm:text-lg shadow-md transition disabled:opacity-50">{submitting ? "Submitting..." : "Submit Cash App Deposit"}</button></form>
           </>
         )}
 
@@ -365,8 +397,8 @@ function DepositContent() {
             </div>
             <div className="mb-6"><label className="block text-sm font-semibold text-text-100 mb-2">Select Network</label><select value={network} onChange={(e) => setNetwork(e.target.value)} className="w-full p-3 bg-surface-300 text-white border border-white/10 rounded-lg focus:outline-none focus:ring-2 focus:ring-accent text-sm sm:text-base">{networks.map((net) => (<option key={net} value={net}>{net}</option>))}</select></div>
             <div className="bg-surface-300 px-4 py-4 rounded-lg flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 mb-6 border border-white/10"><span className="font-mono text-xs sm:text-base font-semibold text-accent break-all">{selectedAddress || "No address set yet"}</span><button onClick={handleCopy} className="flex items-center justify-center gap-1 text-xs btn-primary px-3 py-2 rounded transition self-start sm:self-auto shrink-0" disabled={!selectedAddress}>{copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}{copied ? "Copied" : "Copy"}</button></div>
-            <form className="space-y-5" onSubmit={handleCryptoSubmit}><div><label className="block text-sm font-semibold text-text-100 mb-2">Amount ({crypto})</label><input type="number" value={cryptoAmount} onChange={(e) => setCryptoAmount(e.target.value)} min="0" step="any" className="w-full p-3 bg-surface-300 text-white border border-white/10 rounded-lg focus:outline-none focus:ring-2 focus:ring-accent text-sm sm:text-base" placeholder={`Amount of ${crypto} sent`} /></div><div><label className="block text-sm font-semibold text-text-100 mb-2">Blockchain Transaction Hash</label><input type="text" value={transactionHash} onChange={(e) => setTransactionHash(e.target.value)} className="w-full p-3 bg-surface-300 text-white border border-white/10 rounded-lg focus:outline-none focus:ring-2 focus:ring-accent text-sm sm:text-base" placeholder="Paste transaction hash" /></div>{cryptoError && <div className="text-danger-400 text-sm">{cryptoError}</div>}<button disabled={submitting} className="w-full btn-primary py-3 rounded-lg font-semibold text-base sm:text-lg shadow-md transition disabled:opacity-50">{submitting ? "Submitting..." : "Submit Crypto Deposit"}</button></form>
-            <div className="text-center mt-6"><img src={qrCode ?? `/${crypto.toLowerCase()}-qr.png`} alt={`${crypto} QR Code`} className="mx-auto w-36 h-36 sm:w-44 sm:h-44 mb-4 rounded border border-white/10 shadow" /><p className="text-text-200 text-xs sm:text-sm px-2">Scan the QR code to deposit {crypto} directly via {network}.</p></div>
+            <form className="space-y-5" onSubmit={handleCryptoSubmit}><div><label className="block text-sm font-semibold text-text-100 mb-2">Amount ({crypto})</label><input required min="0.00000001" step="any" type="number" value={cryptoAmount} onChange={(e) => setCryptoAmount(e.target.value)} className="w-full p-3 bg-surface-300 text-white border border-white/10 rounded-lg focus:outline-none focus:ring-2 focus:ring-accent text-sm sm:text-base" placeholder={`Amount of ${crypto} sent`} /></div><div><label className="block text-sm font-semibold text-text-100 mb-2">Blockchain Transaction Hash</label><input required type="text" value={transactionHash} onChange={(e) => setTransactionHash(e.target.value)} className="w-full p-3 bg-surface-300 text-white border border-white/10 rounded-lg focus:outline-none focus:ring-2 focus:ring-accent text-sm sm:text-base" placeholder="Paste transaction hash" /></div>{cryptoError && <div className="text-danger-400 text-sm">{cryptoError}</div>}<button disabled={submitting} className="w-full btn-primary py-3 rounded-lg font-semibold text-base sm:text-lg shadow-md transition disabled:opacity-50">{submitting ? "Submitting..." : "Submit Crypto Deposit"}</button></form>
+            <div className="text-center mt-6">{qrCode ? <img src={qrCode} alt={`${crypto} QR Code`} className="mx-auto w-36 h-36 sm:w-44 sm:h-44 mb-4 rounded border border-white/10 shadow" /> : <p className="text-amber-300 text-sm mb-4">QR code unavailable for this address.</p>}<p className="text-text-200 text-xs sm:text-sm px-2">Confirm the coin and network before sending. Deposits are credited after the transaction is verified on-chain.</p></div>
           </>
         )}
       </div>

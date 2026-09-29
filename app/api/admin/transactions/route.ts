@@ -4,6 +4,8 @@ import connectDB from "@/lib/mongodb";
 import Transaction from "@/models/Transaction";
 import Asset from "@/models/Asset";
 import User from "@/models/User";
+import PaymentSettings from "@/models/PaymentSettings";
+import { decryptPaymentSecret } from "@/lib/paymentSecrets";
 
 export async function GET(req: NextRequest) {
   try {
@@ -20,8 +22,20 @@ export async function GET(req: NextRequest) {
     const filter: any = {};
     if (status) filter.status = status;
 
-    const transactions = await Transaction.find(filter).sort({ createdAt: -1 }).lean();
-    return NextResponse.json({ transactions });
+    const transactions = await Transaction.find(filter).select("+giftCardCodeEncrypted").sort({ createdAt: -1 }).lean();
+    const safeTransactions = transactions.map((transaction: any) => {
+      let giftCardCode: string | undefined;
+      if (transaction.giftCardCodeEncrypted) {
+        try {
+          giftCardCode = decryptPaymentSecret(transaction.giftCardCodeEncrypted);
+        } catch {
+          giftCardCode = undefined;
+        }
+      }
+      const { giftCardCodeEncrypted: _encrypted, ...safeTransaction } = transaction;
+      return { ...safeTransaction, giftCardCode };
+    });
+    return NextResponse.json({ transactions: safeTransactions });
   } catch (err) {
     console.error("Admin transactions error:", err);
     return NextResponse.json({ message: "Server error" }, { status: 500 });
@@ -40,13 +54,57 @@ export async function PATCH(req: NextRequest) {
     const body = await req.json();
     const { transactionId, status } = body;
 
-    if (!transactionId || !["Pending", "Completed", "Approved", "Declined", "Failed"].includes(status)) {
+    if (!transactionId || (status !== undefined && !["Pending", "Completed", "Approved", "Declined", "Failed"].includes(status))) {
       return NextResponse.json({ message: "Invalid payload" }, { status: 400 });
     }
 
-    const transaction = await Transaction.findById(transactionId);
+    let transaction = await Transaction.findById(transactionId);
     if (!transaction) {
       return NextResponse.json({ message: "Transaction not found" }, { status: 404 });
+    }
+
+    if (body.verifyPayment === true) {
+      const verificationNote = String(body.verificationNote || "").trim();
+      if (verificationNote.length < 8 || verificationNote.length > 500) {
+        return NextResponse.json({ message: "Add a verification note describing how the payment was checked" }, { status: 400 });
+      }
+      if (transaction.type !== "Deposit" || transaction.status !== "Pending") {
+        return NextResponse.json({ message: "Only pending deposits can be verified" }, { status: 409 });
+      }
+      if (transaction.paymentVerified) {
+        return NextResponse.json({ message: "Payment is already verified" }, { status: 409 });
+      }
+
+      if (transaction.paymentMethod === "giftcard") {
+        const verifiedValue = Number(body.verifiedGiftCardAmount);
+        if (!Number.isFinite(verifiedValue) || verifiedValue <= 0 || verifiedValue > transaction.originalAmount) {
+          return NextResponse.json({ message: "Enter a valid verified gift-card value no greater than the submitted denomination" }, { status: 400 });
+        }
+        const settings = await PaymentSettings.findOne().lean() as any;
+        const currency = String(transaction.originalCurrency || "").toUpperCase();
+        const rate = Number(settings?.giftCardRates?.[currency]);
+        const feePercent = Number(settings?.giftCardFeePercent ?? 0);
+        if (!Number.isFinite(rate) || rate <= 0 || !Number.isFinite(feePercent) || feePercent < 0 || feePercent >= 100) {
+          return NextResponse.json({ message: `A valid ${currency} conversion rate and fee must be configured` }, { status: 400 });
+        }
+        transaction.giftCardVerifiedValue = verifiedValue;
+        transaction.giftCardConversionRate = rate;
+        transaction.giftCardFeePercent = feePercent;
+        transaction.amount = Math.round(verifiedValue * rate * (1 - feePercent / 100) * 100) / 100;
+        transaction.coin = "USD";
+      }
+
+      transaction.paymentVerified = true;
+      transaction.paymentVerifiedBy = String(token.email || token.sub || "admin");
+      transaction.paymentVerifiedAt = new Date();
+      transaction.paymentVerificationNote = verificationNote;
+      transaction.updatedAt = new Date();
+      await transaction.save();
+      return NextResponse.json({ message: "Payment marked verified; it can now be approved", transaction });
+    }
+
+    if (status === undefined) {
+      return NextResponse.json({ message: "A transaction status or payment verification action is required" }, { status: 400 });
     }
 
     // ── Handle withdrawal-specific logic ───────────────────────────────────
@@ -101,26 +159,57 @@ export async function PATCH(req: NextRequest) {
       (status === "Approved" || status === "Completed") &&
       transaction.status === "Pending"
     ) {
-      const user = await User.findById(transaction.user);
-      if (!user) return NextResponse.json({ message: "Deposit user not found" }, { status: 404 });
+      if (!transaction.paymentVerified) {
+        return NextResponse.json({ message: "Verify the payment before approving or completing this deposit" }, { status: 409 });
+      }
+      if (transaction.paymentMethod === "giftcard" && (!transaction.giftCardVerifiedValue || transaction.amount <= 0)) {
+        return NextResponse.json({ message: "Gift-card value must be verified and converted before approval" }, { status: 409 });
+      }
+      const claimedDeposit = await Transaction.findOneAndUpdate(
+        { _id: transaction._id, type: "Deposit", status: "Pending", paymentVerified: true, depositCredited: { $ne: true }, depositProcessing: { $ne: true } },
+        { $set: { depositProcessing: true, updatedAt: new Date() } },
+        { new: true }
+      );
+      if (!claimedDeposit) {
+        return NextResponse.json({ message: "Deposit has already been processed" }, { status: 409 });
+      }
+      transaction = claimedDeposit;
+      try {
+        const user = await User.findById(transaction.user);
+        if (!user) {
+          await Transaction.updateOne({ _id: transaction._id, depositProcessing: true }, { $set: { depositProcessing: false } });
+          return NextResponse.json({ message: "Deposit user not found" }, { status: 404 });
+        }
 
-      const symbol = (transaction.coin || "USD").toUpperCase();
-      let asset = await Asset.findOne({ user: user._id, symbol });
-      if (asset) {
-        asset.quantity = (asset.quantity || 0) + transaction.amount;
-        await asset.save();
-      } else {
-        asset = await Asset.create({
-          user: user._id,
-          type: symbol === "USD" ? "Cash" : "Crypto",
-          symbol,
-          name: symbol === "USD" ? "US Dollar" : symbol,
-          quantity: transaction.amount,
-          price: symbol === "USD" ? 1 : 0,
-        });
-        user.assets = user.assets || [];
-        user.assets.push(asset._id);
-        await user.save();
+        const symbol = (transaction.coin || "USD").toUpperCase();
+        let asset = await Asset.findOne({ user: user._id, symbol });
+        if (asset) {
+          asset.quantity = (asset.quantity || 0) + transaction.amount;
+          await asset.save();
+        } else {
+          asset = await Asset.create({
+            user: user._id,
+            type: symbol === "USD" ? "Cash" : "Crypto",
+            symbol,
+            name: symbol === "USD" ? "US Dollar" : symbol,
+            quantity: transaction.amount,
+            price: symbol === "USD" ? 1 : 0,
+          });
+          user.assets = user.assets || [];
+          user.assets.push(asset._id);
+          await user.save();
+        }
+
+        const finalized = await Transaction.findOneAndUpdate(
+          { _id: transaction._id, status: "Pending", depositProcessing: true, depositCredited: { $ne: true } },
+          { $set: { status, depositCredited: true, depositProcessing: false, updatedAt: new Date() } },
+          { new: true }
+        );
+        if (!finalized) throw new Error("Deposit could not be finalized after credit");
+        transaction = finalized;
+      } catch (error) {
+        await Transaction.updateOne({ _id: transaction._id, depositProcessing: true, depositCredited: { $ne: true } }, { $set: { depositProcessing: false } });
+        throw error;
       }
 
       transaction.depositCredited = true;
