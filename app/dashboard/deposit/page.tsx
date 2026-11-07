@@ -3,7 +3,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { CreditCard, Banknote, Bitcoin, Copy, Check, Gift, Wallet, Smartphone } from "lucide-react";
 import QRCode from "qrcode";
-import { KYCGuard } from "@/components/KYCGuard";
 
 type PaymentSettings = {
   bank: { bankName: string; accountName: string; accountNumber: string; routingNumber: string; instructions: string };
@@ -410,9 +409,7 @@ function DepositContent() {
 export default function DepositPage() {
   return (
     <div className="flex min-h-screen text-white justify-center items-center">
-      <KYCGuard requiredFor="make deposits">
-        <div className="w-full"><DepositContent /></div>
-      </KYCGuard>
+      <div className="w-full"><DepositContent /></div>
     </div>
   );
 }
