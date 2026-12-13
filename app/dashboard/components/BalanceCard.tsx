@@ -51,7 +51,7 @@ export default function BalanceCard({
 
   const loadingBalance = isLoading;
   const priceIncomplete = Array.isArray(data?.assets) &&
-    data.assets.some((asset: any) => asset.priceUnavailable);
+    data.assets.some((asset: any) => Number(asset.quantity ?? 0) > 0 && asset.priceUnavailable);
   const totalBalance =
     data && Array.isArray(data.assets) && !priceIncomplete
       ? data.assets.reduce((sum: number, a: any) => {

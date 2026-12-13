@@ -120,7 +120,8 @@ export default function AssetsPage() {
     asset.priceUnavailable
       ? null
       : asset.livePrice ?? livePrices[asset.symbol.toUpperCase()]?.price ?? asset.price ?? 0;
-  const priceIncomplete = (items: Asset[]) => items.some(asset => asset.priceUnavailable);
+  const priceIncomplete = (items: Asset[]) =>
+    items.some(asset => asset.quantity > 0 && asset.priceUnavailable);
   const portfolioValue = (items: Asset[]) => items.reduce(
     (sum, asset) => sum + (assetPrice(asset) ?? 0) * (asset.quantity ?? 0),
     0

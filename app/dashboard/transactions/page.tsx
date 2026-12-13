@@ -23,6 +23,7 @@ export default function TransactionsPage() {
   const [loading, setLoading] = useState(true);
   const [portfolioValueUsd, setPortfolioValueUsd] = useState<number | null>(null);
   const [portfolioPriceIncomplete, setPortfolioPriceIncomplete] = useState(false);
+  const [unpricedPortfolioSymbols, setUnpricedPortfolioSymbols] = useState<string[]>([]);
 
   useEffect(() => {
     async function fetchTransactions() {
@@ -46,6 +47,7 @@ export default function TransactionsPage() {
       .then((data) => {
         if (Array.isArray(data.priceUnavailableSymbols) && data.priceUnavailableSymbols.length) {
           setPortfolioPriceIncomplete(true);
+          setUnpricedPortfolioSymbols(data.priceUnavailableSymbols);
           return;
         }
         if (Number.isFinite(data.totalBalance)) setPortfolioValueUsd(data.totalBalance);
@@ -84,6 +86,11 @@ export default function TransactionsPage() {
           <p className="text-lg font-bold text-white">
             {portfolioPriceIncomplete ? "Incomplete price data" : portfolioValueUsd == null ? "—" : currency.format(portfolioValueUsd)}
           </p>
+          {unpricedPortfolioSymbols.length > 0 && (
+            <p className="text-xs text-amber-400">
+              No current USD quote for: {unpricedPortfolioSymbols.join(", ")}
+            </p>
+          )}
         </div>
       </div>
 

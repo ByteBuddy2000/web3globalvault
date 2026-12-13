@@ -59,7 +59,9 @@ export default function Page() {
 
   const totalInvested = investments.reduce((sum, inv) => sum + Number(inv.amount || 0), 0);
   const activeInvestments = investments.filter(inv => inv.status === 'Active').length;
-  const assetPricesIncomplete = assets.some(a => !Number.isFinite(a.livePrice) || a.livePrice <= 0);
+  const assetPricesIncomplete = assets.some(
+    a => a.quantity > 0 && (!Number.isFinite(a.livePrice) || a.livePrice <= 0)
+  );
   const totalAssets = assets.reduce((sum, a) => sum + (a.quantity * (a.livePrice || 0)), 0);
 
   return (

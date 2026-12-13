@@ -43,11 +43,13 @@ export async function GET(req: NextRequest) {
     for (const symbol of Object.keys(unavailable)) {
       console.error(`Asset price unavailable for ${symbol}`);
     }
-    const missingSymbol = assets.some(asset => !normalizeSymbol(asset.symbol));
-    const priceUnavailableSymbols = [
-      ...Object.keys(unavailable),
-      ...(missingSymbol ? ["(missing asset symbol)"] : []),
-    ];
+    const priceUnavailableSymbols = [...new Set(
+      assets
+        .filter((asset) => Number(asset.quantity ?? 0) > 0)
+        .map((asset) => normalizeSymbol(asset.symbol))
+        .filter((symbol) => !symbol || unavailable[symbol] || !quotes[symbol])
+        .map((symbol) => symbol || "(missing asset symbol)")
+    )];
 
     /* ===== SUMMARY MODE ===== */
     if (isSummary) {

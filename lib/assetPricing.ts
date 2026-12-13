@@ -30,8 +30,63 @@ export async function getAssetUsdQuotes(rawSymbols: string[]): Promise<AssetUsdQ
   const quotes: Record<string, AssetUsdQuote> = {};
   const unavailable: Record<string, string> = {};
 
-  for (let index = 0; index < symbols.length; index += 4) {
-    const batch = symbols.slice(index, index + 4);
+  const cachedSymbols = new Set<string>();
+  for (const symbol of symbols) {
+    const cached = quoteCache.get(symbol);
+    if (cached && Date.now() - cached.quotedAt.getTime() < PRICE_CACHE_TTL_MS) {
+      quotes[symbol] = cached;
+      cachedSymbols.add(symbol);
+    }
+  }
+
+  const cryptoSymbols = symbols.filter((symbol) => CRYPTO_IDS[symbol] && !cachedSymbols.has(symbol));
+  if (cryptoSymbols.length) {
+    const ids = [...new Set(cryptoSymbols.map((symbol) => CRYPTO_IDS[symbol]))];
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8_000);
+    try {
+      const response = await fetch(
+        `https://api.coingecko.com/api/v3/simple/price?ids=${encodeURIComponent(ids.join(","))}&vs_currencies=usd`,
+        {
+          cache: "no-store",
+          headers: {
+            Accept: "application/json",
+            "User-Agent": "Web3GlobalVault/1.0",
+            ...(process.env.COINGECKO_API_KEY && {
+              "x-cg-pro-api-key": process.env.COINGECKO_API_KEY,
+            }),
+          },
+          signal: controller.signal,
+        }
+      );
+      if (!response.ok) {
+        throw new Error(`CoinGecko returned HTTP ${response.status}`);
+      }
+
+      const data = await response.json();
+      const quotedAt = new Date();
+      for (const symbol of cryptoSymbols) {
+        const priceUsd = Number(data[CRYPTO_IDS[symbol]]?.usd);
+        if (Number.isFinite(priceUsd) && priceUsd > 0) {
+          const quote = { symbol, priceUsd, quotedAt };
+          quotes[symbol] = quote;
+          quoteCache.set(symbol, quote);
+        } else {
+          unavailable[symbol] = "USD price is temporarily unavailable";
+        }
+      }
+    } catch {
+      for (const symbol of cryptoSymbols) {
+        unavailable[symbol] = "USD price is temporarily unavailable";
+      }
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  const otherSymbols = symbols.filter((symbol) => !CRYPTO_IDS[symbol] && !cachedSymbols.has(symbol));
+  for (let index = 0; index < otherSymbols.length; index += 4) {
+    const batch = otherSymbols.slice(index, index + 4);
     const results = await Promise.allSettled(batch.map((symbol) => getAssetUsdQuote(symbol)));
     results.forEach((result, batchIndex) => {
       const symbol = batch[batchIndex];
