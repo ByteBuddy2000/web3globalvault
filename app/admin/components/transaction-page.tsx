@@ -286,7 +286,7 @@ export default function AdminTransactionsPage() {
                     {tx.details && (
                       <div className="p-3 bg-white/5 rounded-lg border border-border-default text-sm">
                         <p className="text-xs text-text-300 mb-1">Details</p>
-                        <p className="text-text-200">{tx.details}</p>
+                        <p className="text-text-200">{tx.details.replace(/^Admin top-up:\s*/i, "")}</p>
                       </div>
                     )}
 

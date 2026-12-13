@@ -110,7 +110,7 @@ export async function POST(req: NextRequest) {
             assetQuantity: amount,
             unitPriceUsd: quote.priceUsd,
             priceQuotedAt: quote.quotedAt,
-            details: `Admin top-up: ${amount} ${quote.symbol} at $${quote.priceUsd} per ${quote.symbol}; value $${usdValue} USD`,
+            details: `${amount} ${quote.symbol} at $${quote.priceUsd} per ${quote.symbol}; value $${usdValue} USD`,
           }],
           { session }
         );

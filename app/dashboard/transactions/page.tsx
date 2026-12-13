@@ -120,6 +120,7 @@ export default function TransactionsPage() {
               {transactions.map((tx) => {
                 const legacyTopUp = !tx.assetQuantity && tx.details?.startsWith("Received ");
                 const legacySymbol = legacyTopUp ? tx.details?.slice("Received ".length) : undefined;
+                const details = tx.details?.replace(/^Admin top-up:\s*/i, "");
                 return (
                 <tr key={tx._id} className="border-t border-white/6 hover:bg-white/6 transition">
                   <td className="px-4 py-3 flex items-center gap-2">
@@ -153,7 +154,7 @@ export default function TransactionsPage() {
                   </td>
                   <td className="px-4 py-3 text-muted">{tx.reference || "--"}</td>
                   <td className="px-4 py-3 text-muted">
-                    {legacyTopUp ? "Legacy top-up; USD value at credit time was not recorded." : tx.details || "--"}
+                    {legacyTopUp ? "Legacy top-up; USD value at credit time was not recorded." : details || "--"}
                   </td>
                   <td className="px-4 py-3 text-muted">{new Date(tx.createdAt).toLocaleString()}</td>
                 </tr>
