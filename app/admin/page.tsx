@@ -89,6 +89,7 @@ export default function AdminPage({ initialTab = "dashboard" }: { initialTab?: T
   const [topUpAmount, setTopUpAmount] = useState(0);
   const [userAssets, setUserAssets] = useState<Asset[]>([]);
   const [loadingAssets, setLoadingAssets] = useState(false);
+  const [assetsError, setAssetsError] = useState("");
   const [roleChangeUser, setRoleChangeUser] = useState<User | null>(null);
   const [newRole, setNewRole] = useState<string>("");
   const [processingRole, setProcessingRole] = useState(false);
@@ -243,17 +244,23 @@ export default function AdminPage({ initialTab = "dashboard" }: { initialTab?: T
 
   async function openTopUpModal(u: User) {
     setTopUpUser(u); setTopUpAsset(null); setTopUpAmount(0);
+    setAssetsError("");
     setLoadingAssets(true);
     try {
       const res = await fetch(`/api/admin/users/assets?userId=${u._id}`);
       const data = await res.json();
+      if (!res.ok) throw new Error(data.message || "Failed to load assets");
       setUserAssets(data.assets || []);
-    } catch { toast.error("Failed to load assets"); }
+    } catch (e: any) {
+      const message = e.message || "Failed to load assets";
+      setAssetsError(message);
+      toast.error(message);
+    }
     finally { setLoadingAssets(false); }
   }
 
   async function doTopUp() {
-    if (!topUpUser || !topUpAsset) return;
+    if (!topUpUser || !topUpAsset || !Number.isFinite(topUpAmount) || topUpAmount <= 0) return;
     try {
       const res = await fetch("/api/admin/users", {
         method: "POST",
@@ -787,6 +794,8 @@ export default function AdminPage({ initialTab = "dashboard" }: { initialTab?: T
 
             {loadingAssets ? (
               <div className="py-6 text-center text-text-300 text-sm">Loading assets...</div>
+            ) : assetsError ? (
+              <div className="py-6 text-center text-red-400 text-sm">{assetsError}</div>
             ) : userAssets.length === 0 ? (
               <div className="py-6 text-center text-text-300 text-sm">No assets found</div>
             ) : (
@@ -826,7 +835,7 @@ export default function AdminPage({ initialTab = "dashboard" }: { initialTab?: T
 
             <div className="flex gap-2 justify-end pt-2">
               <button onClick={() => { setTopUpUser(null); setUserAssets([]); setTopUpAsset(null); setTopUpAmount(0); }} className="px-4 py-2 rounded-lg border border-border-default text-sm hover:bg-white/5 transition">Cancel</button>
-              <button onClick={doTopUp} disabled={!topUpAsset || topUpAmount <= 0} className="px-4 py-2 rounded-lg bg-primary/20 border border-primary/30 text-primary text-sm hover:bg-primary/30 disabled:opacity-50 disabled:cursor-not-allowed transition">Confirm</button>
+              <button onClick={doTopUp} disabled={!topUpAsset || !Number.isFinite(topUpAmount) || topUpAmount <= 0} className="px-4 py-2 rounded-lg bg-primary/20 border border-primary/30 text-primary text-sm hover:bg-primary/30 disabled:opacity-50 disabled:cursor-not-allowed transition">Confirm</button>
             </div>
           </div>
         </div>

@@ -5,6 +5,17 @@ import User from "@/models/User";
 import Asset from "@/models/Asset";
 
 const FINNHUB_KEY = process.env.FINNHUB_KEY;
+const CRYPTO_IDS: Record<string, string> = {
+  BTC: "bitcoin",
+  ETH: "ethereum",
+  USDT: "tether",
+  SOL: "solana",
+  ADA: "cardano",
+  XRP: "ripple",
+  DOGE: "dogecoin",
+  SHIB: "shiba-inu",
+  AVAX: "avalanche-2",
+};
 
 /* ============================
    GLOBAL PRICE MEMORY (SAFE)
@@ -32,9 +43,7 @@ async function fetchLivePrices(symbols: string[]) {
   const prices: Record<string, any> = {};
   const uniqueSymbols = [...new Set(symbols)];
 
-  const cryptoSymbols = uniqueSymbols.filter(s =>
-    ["BTC", "ETH", "USDT", "SOL"].includes(s)
-  );
+  const cryptoSymbols = uniqueSymbols.filter(s => s in CRYPTO_IDS);
   const stockSymbols = uniqueSymbols.filter(s =>
     !cryptoSymbols.includes(s)
   );
@@ -42,15 +51,7 @@ async function fetchLivePrices(symbols: string[]) {
   /* ===== CRYPTO (CoinGecko) ===== */
   for (const symbol of cryptoSymbols) {
     try {
-      const idsMap: Record<string, string> = {
-        BTC: "bitcoin",
-        ETH: "ethereum",
-        USDT: "tether",
-        SOL: "solana",
-      };
-
-      const id = idsMap[symbol];
-      if (!id) continue;
+      const id = CRYPTO_IDS[symbol];
 
       const res = await fetch(
         `https://api.coingecko.com/api/v3/simple/price?ids=${id}&vs_currencies=usd`

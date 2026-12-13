@@ -55,7 +55,7 @@ export async function POST(req: NextRequest) {
     if (!userId || !assetId || typeof amount !== "number") {
       return NextResponse.json({ message: "Missing fields" }, { status: 400 });
     }
-    if (Number.isNaN(amount) || amount <= 0) {
+    if (!Number.isFinite(amount) || amount <= 0) {
       return NextResponse.json({ message: "Amount must be a positive number" }, { status: 400 });
     }
 

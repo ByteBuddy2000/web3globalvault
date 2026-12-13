@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getToken } from "next-auth/jwt";
 import connectDB from "@/lib/mongodb";
 import Transaction from "@/models/Transaction";
+import User from "@/models/User";
 
 interface WithdrawBody {
   method?: string;
@@ -22,7 +23,19 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
     }
 
-    const userId = token.sub ?? token.email;
+    const user = token.email
+      ? await User.findOne({ email: token.email }).select("_id kycVerified")
+      : await User.findById(token.sub).select("_id kycVerified");
+    if (!user) {
+      return NextResponse.json({ message: "User not found" }, { status: 404 });
+    }
+    if (!user.kycVerified) {
+      return NextResponse.json(
+        { message: "Complete KYC verification before requesting a withdrawal" },
+        { status: 403 }
+      );
+    }
+    const userId = user._id;
 
     const body: WithdrawBody = await req.json().catch(() => ({} as WithdrawBody));
     const { method, amount, bankName, accountNumber, coin, network, walletAddress } = body;

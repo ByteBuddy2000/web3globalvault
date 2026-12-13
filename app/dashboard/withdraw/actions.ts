@@ -4,6 +4,7 @@ import { getServerSession } from 'next-auth';
 import connectDB from '@/lib/mongodb';
 import Transaction from '@/models/Transaction';
 import Asset from '@/models/Asset';
+import User from '@/models/User';
 import { authOptions } from '@/lib/authOptions';
 
 interface WithdrawalData {
@@ -28,9 +29,19 @@ export async function submitWithdrawal(data: WithdrawalData) {
       throw new Error('Unauthorized');
     }
 
-    const userId = (session.user as any).id || session.user.email;
-
     await connectDB();
+
+    const sessionUserId = (session.user as any).id;
+    const user = sessionUserId
+      ? await User.findById(sessionUserId).select('_id kycVerified')
+      : await User.findOne({ email: session.user.email }).select('_id kycVerified');
+    if (!user) {
+      throw new Error('User not found');
+    }
+    if (!user.kycVerified) {
+      throw new Error('Complete KYC verification before requesting a withdrawal');
+    }
+    const userId = user._id;
 
     // ── Amount validation ──────────────────────────────────────────────────
     const parsedAmount = Number(data.amount);
