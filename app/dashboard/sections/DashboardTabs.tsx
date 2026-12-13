@@ -12,6 +12,8 @@ type Asset = {
   type: string;
   quantity: number;
   price?: number;
+  livePrice?: number;
+  priceUnavailable?: boolean;
 };
 
 type Transaction = {
@@ -313,7 +315,10 @@ export default function DashboardTabs({
             ) : (
               <>
                 {previewAssets.map((asset, i) => {
-                  const value = asset.quantity * (marketPrices[asset.symbol] || asset.price || 0);
+                  const price = asset.priceUnavailable
+                    ? null
+                    : asset.livePrice ?? marketPrices[asset.symbol] ?? asset.price ?? 0;
+                  const value = price == null ? null : asset.quantity * price;
                   
                   if (isMobile) {
                     return (
@@ -355,7 +360,7 @@ export default function DashboardTabs({
                             fontWeight: 600,
                             color: 'var(--text-0)',
                           }}>
-                            ${value.toLocaleString(undefined, { maximumFractionDigits: 2 })}
+                            {value == null ? 'Unavailable' : `$${value.toLocaleString(undefined, { maximumFractionDigits: 2 })}`}
                           </span>
                         </div>
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
@@ -478,7 +483,7 @@ export default function DashboardTabs({
                           letterSpacing: '-0.01em',
                         }}
                       >
-                        ${value.toLocaleString(undefined, { maximumFractionDigits: 2 })}
+                        {value == null ? 'Unavailable' : `$${value.toLocaleString(undefined, { maximumFractionDigits: 2 })}`}
                       </span>
 
                       {/* Qty - hidden on tablet */}

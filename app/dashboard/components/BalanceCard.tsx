@@ -50,8 +50,10 @@ export default function BalanceCard({
   });
 
   const loadingBalance = isLoading;
+  const priceIncomplete = Array.isArray(data?.assets) &&
+    data.assets.some((asset: any) => asset.priceUnavailable);
   const totalBalance =
-    data && Array.isArray(data.assets)
+    data && Array.isArray(data.assets) && !priceIncomplete
       ? data.assets.reduce((sum: number, a: any) => {
           const qty = Number(a.quantity ?? 0);
           const price = Number(a.livePrice ?? a.price ?? 0);
@@ -114,6 +116,8 @@ export default function BalanceCard({
                   </span>
                 ) : !showBalance ? (
                   "****.**"
+                ) : priceIncomplete ? (
+                  "Unavailable"
                 ) : totalBalance !== null ? (
                   `$${totalBalance.toLocaleString(undefined, {
                     minimumFractionDigits: 2,

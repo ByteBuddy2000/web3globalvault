@@ -21,6 +21,8 @@ type Asset = {
   type: string;
   quantity: number;
   price?: number;
+  livePrice?: number;
+  priceUnavailable?: boolean;
 };
 
 type Transaction = {
@@ -41,7 +43,7 @@ export default function DashboardContent() {
 
   const [assets, setAssets] = useState<Asset[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
-  const [assetSummary, setAssetSummary] = useState<{ totalBalance: number } | null>(null);
+  const [assetSummary, setAssetSummary] = useState<{ totalBalance: number; priceUnavailableSymbols?: string[] } | null>(null);
 
   const [marketPrices, setMarketPrices] = useState<Record<string, number>>({});
   const [cards, setCards] = useState<any>(null);
@@ -78,7 +80,9 @@ export default function DashboardContent() {
       .then(d => setCards(d.cards?.[0] || null));
   }, []);
 
-  const assetBalance = assetSummary?.totalBalance ?? 0;
+  const assetBalance = assetSummary?.priceUnavailableSymbols?.length
+    ? null
+    : assetSummary?.totalBalance ?? null;
 
   /* ─── Skeleton ─── */
   if (loading) {
@@ -142,7 +146,7 @@ export default function DashboardContent() {
         assetBalance={assetBalance}
         investmentReturns={0}
         returnRatePercent={0}
-        marketLoading={false}
+        marketLoading={assetSummary === null}
       />
 
       {/* ───────── ROW 3: MARKETS ───────── */}

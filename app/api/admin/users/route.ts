@@ -1,9 +1,11 @@
 import { NextResponse, NextRequest } from "next/server";
 import { getToken } from "next-auth/jwt";
+import mongoose from "mongoose";
 import connectDB from "@/lib/mongodb";
 import User from "@/models/User";
 import Asset from "@/models/Asset";
 import Transaction from "@/models/Transaction";
+import { getAssetUsdQuote } from "@/lib/assetPricing";
 
 // Admin endpoints: GET -> list users (supports search + pagination), POST -> top-up balance (creates Transaction), DELETE -> remove user
 export async function GET(req: NextRequest) {
@@ -65,34 +67,79 @@ export async function POST(req: NextRequest) {
     const asset = await Asset.findOne({ _id: assetId, user: user._id });
     if (!asset) return NextResponse.json({ message: "Asset not found" }, { status: 404 });
 
-    const updatedAsset = await Asset.findOneAndUpdate(
-      { _id: assetId, user: user._id },
-      { $inc: { quantity: amount } },
-      { new: true }
-    );
-    if (!updatedAsset) return NextResponse.json({ message: "Asset not found" }, { status: 404 });
+    let quote;
+    try {
+      quote = await getAssetUsdQuote(asset.symbol || "", { refresh: true });
+    } catch (error) {
+      console.error("Admin top-up price quote error:", error);
+      return NextResponse.json(
+        { message: `Could not get a reliable USD price for ${asset.symbol || "this asset"}. No funds were credited.` },
+        { status: 503 }
+      );
+    }
 
-    // Create a transaction record for audit (Deposit)
+    const usdValue = Number((amount * quote.priceUsd).toFixed(8));
+    if (!Number.isFinite(usdValue) || usdValue <= 0) {
+      return NextResponse.json({ message: "Top-up USD value is invalid" }, { status: 400 });
+    }
+
     const reference = `GlobalVault-credit-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    const tx = new Transaction({
-      user: user._id,
-      type: "Deposit",
-      amount,
-      status: "Completed",
-      reference,
-      details: `Received ${asset.symbol || asset.name}`,
-    });
-    await tx.save();
+    const session = await mongoose.startSession();
+    let result;
+    try {
+      result = await session.withTransaction(async () => {
+        const updatedAsset = await Asset.findOneAndUpdate(
+          { _id: assetId, user: user._id },
+          { $inc: { quantity: amount } },
+          { new: true, session }
+        );
+        if (!updatedAsset) {
+          throw new Error("Asset not found");
+        }
 
-    // Push transaction ref to user
-    user.transactions = user.transactions || [];
-    user.transactions.push(tx._id);
-    await user.save();
+        const [transaction] = await Transaction.create(
+          [{
+            user: user._id,
+            type: "Deposit",
+            amount: usdValue,
+            status: "Completed",
+            depositCredited: true,
+            paymentMethod: "admin_top_up",
+            reference,
+            coin: quote.symbol,
+            assetQuantity: amount,
+            unitPriceUsd: quote.priceUsd,
+            priceQuotedAt: quote.quotedAt,
+            details: `Admin top-up: ${amount} ${quote.symbol} at $${quote.priceUsd} per ${quote.symbol}; value $${usdValue} USD`,
+          }],
+          { session }
+        );
+
+        const userUpdate = await User.updateOne(
+          { _id: user._id },
+          { $push: { transactions: transaction._id } },
+          { session }
+        );
+        if (userUpdate.matchedCount !== 1) {
+          throw new Error("Top-up user could not be updated");
+        }
+
+        return { updatedAsset, transaction };
+      });
+    } finally {
+      await session.endSession();
+    }
+    if (!result) {
+      throw new Error("Admin top-up transaction did not complete");
+    }
 
     return NextResponse.json({
-      message: `Topped up ${amount} ${asset.symbol} for user`,
-      asset: { id: updatedAsset._id, symbol: updatedAsset.symbol, quantity: updatedAsset.quantity },
-      txId: tx._id,
+      message: `Topped up ${amount} ${quote.symbol} (about $${usdValue} USD) for user`,
+      asset: { id: result.updatedAsset._id, symbol: result.updatedAsset.symbol, quantity: result.updatedAsset.quantity },
+      usdValue,
+      unitPriceUsd: quote.priceUsd,
+      priceQuotedAt: quote.quotedAt,
+      txId: result.transaction._id,
     });
   } catch (err) {
     console.error("Admin users POST error:", err);

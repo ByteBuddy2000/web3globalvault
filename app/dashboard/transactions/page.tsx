@@ -10,12 +10,19 @@ type Transaction = {
   status: "Pending" | "Completed" | "Failed";
   reference?: string;
   details?: string;
+  paymentMethod?: string;
+  coin?: string;
+  assetQuantity?: number;
+  unitPriceUsd?: number;
+  priceQuotedAt?: string;
   createdAt: string;
 };
 
 export default function TransactionsPage() {
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [loading, setLoading] = useState(true);
+  const [portfolioValueUsd, setPortfolioValueUsd] = useState<number | null>(null);
+  const [portfolioPriceIncomplete, setPortfolioPriceIncomplete] = useState(false);
 
   useEffect(() => {
     async function fetchTransactions() {
@@ -30,6 +37,20 @@ export default function TransactionsPage() {
       }
     }
     fetchTransactions();
+
+    fetch("/api/assets?summary=1")
+      .then(async (res) => {
+        if (!res.ok) throw new Error("Failed to fetch portfolio value");
+        return res.json();
+      })
+      .then((data) => {
+        if (Array.isArray(data.priceUnavailableSymbols) && data.priceUnavailableSymbols.length) {
+          setPortfolioPriceIncomplete(true);
+          return;
+        }
+        if (Number.isFinite(data.totalBalance)) setPortfolioValueUsd(data.totalBalance);
+      })
+      .catch((err) => console.error("Failed to fetch portfolio value", err));
   }, []);
 
   const getTypeIcon = (type: string) => {
@@ -47,9 +68,24 @@ export default function TransactionsPage() {
     }
   };
 
+  const currency = new Intl.NumberFormat(undefined, {
+    style: "currency",
+    currency: "USD",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+
   return (
     <div className="card p-6 rounded-3xl shadow-xl">
-      <h2 className="text-2xl font-bold text-accent mb-6">Transaction History</h2>
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-6">
+        <h2 className="text-2xl font-bold text-accent">Transaction History</h2>
+        <div className="rounded-xl border border-white/10 bg-white/5 px-4 py-3">
+          <p className="text-xs text-muted">Current portfolio value (live estimate)</p>
+          <p className="text-lg font-bold text-white">
+            {portfolioPriceIncomplete ? "Incomplete price data" : portfolioValueUsd == null ? "—" : currency.format(portfolioValueUsd)}
+          </p>
+        </div>
+      </div>
 
       {loading ? (
         <div className="flex items-center justify-center py-10 text-muted">
@@ -61,6 +97,7 @@ export default function TransactionsPage() {
             <thead>
               <tr className="bg-black/20 text-muted text-xs uppercase tracking-wider">
                 <th className="px-4 py-3">Type</th>
+                <th className="px-4 py-3">Asset credited</th>
                 <th className="px-4 py-3">Amount (USD)</th>
                 <th className="px-4 py-3">Status</th>
                 <th className="px-4 py-3">Reference</th>
@@ -69,23 +106,48 @@ export default function TransactionsPage() {
               </tr>
             </thead>
             <tbody>
-              {transactions.map((tx) => (
+              {transactions.map((tx) => {
+                const legacyTopUp = !tx.assetQuantity && tx.details?.startsWith("Received ");
+                const legacySymbol = legacyTopUp ? tx.details?.slice("Received ".length) : undefined;
+                return (
                 <tr key={tx._id} className="border-t border-white/6 hover:bg-white/6 transition">
                   <td className="px-4 py-3 flex items-center gap-2">
                     {getTypeIcon(tx.type)}
                     <span>{tx.type}</span>
                   </td>
-                  <td className="px-4 py-3 font-semibold text-white">${tx.amount.toLocaleString()}</td>
+                  <td className="px-4 py-3">
+                    {tx.assetQuantity != null && tx.coin
+                      ? `${tx.assetQuantity.toLocaleString(undefined, { maximumFractionDigits: 8 })} ${tx.coin}`
+                      : legacyTopUp
+                        ? `${tx.amount.toLocaleString(undefined, { maximumFractionDigits: 8 })} ${legacySymbol}`
+                        : "--"}
+                    {tx.unitPriceUsd != null && (
+                      <p className="text-xs text-muted">
+                        @ {currency.format(tx.unitPriceUsd)} each
+                      </p>
+                    )}
+                    {tx.priceQuotedAt && (
+                      <p className="text-xs text-muted">
+                        Quoted {new Date(tx.priceQuotedAt).toLocaleString()}
+                      </p>
+                    )}
+                  </td>
+                  <td className="px-4 py-3 font-semibold text-white">
+                    {legacyTopUp ? "Not recorded" : currency.format(tx.amount)}
+                  </td>
                   <td className="px-4 py-3">
                     <span className={`px-2 py-1 rounded-full text-xs font-semibold ${tx.status === "Completed" ? "bg-emerald-100 text-emerald-700" : tx.status === "Pending" ? "bg-yellow-100 text-yellow-700" : "bg-red-100 text-red-700"}`}>
                       {tx.status}
                     </span>
                   </td>
                   <td className="px-4 py-3 text-muted">{tx.reference || "--"}</td>
-                  <td className="px-4 py-3 text-muted">{tx.details || "--"}</td>
+                  <td className="px-4 py-3 text-muted">
+                    {legacyTopUp ? "Legacy top-up; USD value at credit time was not recorded." : tx.details || "--"}
+                  </td>
                   <td className="px-4 py-3 text-muted">{new Date(tx.createdAt).toLocaleString()}</td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>

@@ -12,14 +12,16 @@ type Asset = {
   type: string;
   quantity: number;
   price?: number;
+  livePrice?: number;
+  priceUnavailable?: boolean;
   change?: number;
   changePercent?: number;
 };
 
-const CRYPTO_SYMBOLS = ['BTC', 'ETH', 'USDT', 'SOL', 'XRP','SHIBA','AVAX','DOGE','ADA'];
+const CRYPTO_SYMBOLS = ['BTC', 'ETH', 'USDT', 'SOL', 'XRP', 'SHIB', 'SHIBA', 'AVAX', 'DOGE', 'ADA'];
 
 const CRYPTO_ICONS: Record<string, string> = {
-  BTC: '₿', ETH: 'Ξ', USDT: '₮', SOL: '◎', XRP: '✕',
+  BTC: '₿', ETH: 'Ξ', USDT: '₮', SOL: '◎', XRP: '✕', SHIB: 'S', SHIBA: 'S',
 };
 
 async function fetchLivePrices(assets: Asset[]): Promise<Record<string, { price: number; change: number; changePercent: number }>> {
@@ -32,15 +34,15 @@ async function fetchLivePrices(assets: Asset[]): Promise<Record<string, { price:
     // Crypto prices
     (async () => {
       if (!cryptos.length) return;
-      const idsMap: Record<string, string> = { BTC: 'bitcoin', ETH: 'ethereum', USDT: 'tether', SOL: 'solana', XRP: 'ripple', SHIBA: 'shiba-inu', AVAX: 'avalanche', DOGE: 'dogecoin', ADA: 'cardano' };
-      const ids = cryptos.map(a => idsMap[a.symbol]).filter(Boolean).join(',');
+      const idsMap: Record<string, string> = { BTC: 'bitcoin', ETH: 'ethereum', USDT: 'tether', SOL: 'solana', XRP: 'ripple', SHIB: 'shiba-inu', AVAX: 'avalanche-2', DOGE: 'dogecoin', ADA: 'cardano' };
+      const ids = cryptos.map(a => idsMap[a.symbol.toUpperCase()]).filter(Boolean).join(',');
       const res = await fetch(`/api/coingecko?ids=${encodeURIComponent(ids)}`);
       if (!res.ok) return;
       const data = await res.json();
       for (const a of cryptos) {
-        const id = idsMap[a.symbol];
+        const id = idsMap[a.symbol.toUpperCase()];
         if (data[id]?.usd) {
-          result[a.symbol] = { price: data[id].usd, change: 0, changePercent: 0 };
+          result[a.symbol.toUpperCase()] = { price: data[id].usd, change: 0, changePercent: 0 };
         }
       }
     })(),
@@ -114,18 +116,22 @@ export default function AssetsPage() {
     return matchesType && matchesSearch;
   });
 
-  const totalValue = assets.reduce((sum, a) => {
-    const p = livePrices[a.symbol]?.price ?? a.price ?? 0;
-    return sum + p * (a.quantity ?? 0);
-  }, 0);
+  const assetPrice = (asset: Asset) =>
+    asset.priceUnavailable
+      ? null
+      : asset.livePrice ?? livePrices[asset.symbol.toUpperCase()]?.price ?? asset.price ?? 0;
+  const priceIncomplete = (items: Asset[]) => items.some(asset => asset.priceUnavailable);
+  const portfolioValue = (items: Asset[]) => items.reduce(
+    (sum, asset) => sum + (assetPrice(asset) ?? 0) * (asset.quantity ?? 0),
+    0
+  );
+  const totalValue = portfolioValue(assets);
 
-  const totalCryptoValue = assets
-    .filter(a => CRYPTO_SYMBOLS.includes(a.symbol.toUpperCase()))
-    .reduce((sum, a) => sum + (livePrices[a.symbol]?.price ?? a.price ?? 0) * (a.quantity ?? 0), 0);
+  const cryptoAssets = assets.filter(a => CRYPTO_SYMBOLS.includes(a.symbol.toUpperCase()));
+  const totalCryptoValue = portfolioValue(cryptoAssets);
 
-  const totalStockValue = assets
-    .filter(a => !CRYPTO_SYMBOLS.includes(a.symbol.toUpperCase()))
-    .reduce((sum, a) => sum + (livePrices[a.symbol]?.price ?? a.price ?? 0) * (a.quantity ?? 0), 0);
+  const stockAssets = assets.filter(a => !CRYPTO_SYMBOLS.includes(a.symbol.toUpperCase()));
+  const totalStockValue = portfolioValue(stockAssets);
 
   function fmt(n: number, digits = 2) {
     return n.toLocaleString(undefined, { maximumFractionDigits: digits });
@@ -203,9 +209,9 @@ export default function AssetsPage() {
         {/* Summary Cards */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 14, marginBottom: 28 }}>
           {[
-            { title: 'Total Portfolio', value: `$${fmt(totalValue)}`, icon: <Wallet size={13} />, delay: 0.05 },
-            { title: 'Crypto Holdings', value: `$${fmt(totalCryptoValue)}`, icon: <BarChart2 size={13} />, delay: 0.1 },
-            { title: 'Stock Holdings',  value: `$${fmt(totalStockValue)}`,  icon: <ArrowUpRight size={13} />, delay: 0.15 },
+            { title: 'Total Portfolio', value: priceIncomplete(assets) ? 'Incomplete price data' : `$${fmt(totalValue)}`, icon: <Wallet size={13} />, delay: 0.05 },
+            { title: 'Crypto Holdings', value: priceIncomplete(cryptoAssets) ? 'Incomplete price data' : `$${fmt(totalCryptoValue)}`, icon: <BarChart2 size={13} />, delay: 0.1 },
+            { title: 'Stock Holdings',  value: priceIncomplete(stockAssets) ? 'Incomplete price data' : `$${fmt(totalStockValue)}`,  icon: <ArrowUpRight size={13} />, delay: 0.15 },
           ].map(card => (
             <motion.div
               key={card.title}
@@ -336,11 +342,10 @@ export default function AssetsPage() {
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             {filteredAssets.map((asset, i) => {
-              const live = livePrices[asset.symbol];
-              const price = live?.price ?? asset.price ?? 0;
+              const live = livePrices[asset.symbol.toUpperCase()];
+              const price = assetPrice(asset);
               const changePercent = live?.changePercent ?? asset.changePercent ?? 0;
-              const change = live?.change ?? asset.change ?? 0;
-              const value = price * (asset.quantity ?? 0);
+              const value = (price ?? 0) * (asset.quantity ?? 0);
               const positive = changePercent >= 0;
               const portfolioPct = totalValue > 0 ? (value / totalValue) * 100 : 0;
               const crypto = isCrypto(asset.symbol);
@@ -413,7 +418,7 @@ export default function AssetsPage() {
                   {/* Price + change */}
                   <div>
                     <div style={{ fontSize: 13, fontWeight: 600, color: '#f9fafb' }}>
-                      {price > 0 ? `$${fmt(price)}` : '--'}
+                      {price != null && price > 0 ? `$${fmt(price)}` : '--'}
                     </div>
                     {changePercent !== 0 && (
                       <div style={{
@@ -429,7 +434,7 @@ export default function AssetsPage() {
                   {/* Value + portfolio % */}
                   <div>
                     <div style={{ fontSize: 13, fontWeight: 700, color: '#f9fafb' }}>
-                      ${fmt(value)}
+                      {price == null ? 'Unavailable' : `$${fmt(value)}`}
                     </div>
                     <div style={{ marginTop: 5 }}>
                       <div style={{ height: 3, background: 'rgba(255,255,255,0.06)', borderRadius: 2, overflow: 'hidden', width: 80 }}>
@@ -442,7 +447,7 @@ export default function AssetsPage() {
                         }} />
                       </div>
                       <div style={{ fontSize: 9, color: '#4b5563', marginTop: 2, letterSpacing: '0.06em' }}>
-                        {portfolioPct.toFixed(1)}% of portfolio
+                        {price == null ? '— of portfolio' : `${portfolioPct.toFixed(1)}% of portfolio`}
                       </div>
                     </div>
                   </div>

@@ -27,6 +27,9 @@ interface Transaction {
   bankName?: string;
   accountNumber?: string;
   paymentMethod?: string;
+  assetQuantity?: number;
+  unitPriceUsd?: number;
+  priceQuotedAt?: string;
   paymentReference?: string;
   paymentVerified?: boolean;
   paymentVerifiedBy?: string;
@@ -62,6 +65,9 @@ const statusColor = (s: string) => ({
   Declined: "bg-red-500/15 text-red-400 border-red-500/30",
   Failed: "bg-red-500/15 text-red-400 border-red-500/30",
 }[s] ?? "bg-white/10 text-white/60 border-white/10");
+
+const formatUsd = (amount: number) =>
+  amount.toLocaleString(undefined, { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 export default function AdminTransactionsPage() {
   const [transactions, setTransactions] = useState<Transaction[]>([]);
@@ -222,7 +228,11 @@ export default function AdminTransactionsPage() {
                   </div>
 
                   <div className="flex items-center gap-3 ml-12 sm:ml-0">
-                    <span className="font-bold text-sm">${tx.amount.toLocaleString()}</span>
+                    <span className="font-bold text-sm">
+                      {!tx.assetQuantity && tx.details?.startsWith("Received ")
+                        ? "USD value not recorded"
+                        : formatUsd(tx.amount)}
+                    </span>
                     <span className={`text-xs px-2 py-1 rounded-full border font-medium ${statusColor(tx.status)}`}>
                       {tx.status}
                     </span>
@@ -253,7 +263,10 @@ export default function AdminTransactionsPage() {
                         tx.giftCardFeePercent !== undefined ? ["Conversion Fee", `${tx.giftCardFeePercent}%`] : null,
                         tx.cryptoTransactionHash ? ["Blockchain Hash", tx.cryptoTransactionHash] : null,
                         ["Created", new Date(tx.createdAt).toLocaleString()],
-                        ["Amount", `$${tx.amount.toLocaleString()}`],
+                        ["Amount (USD)", !tx.assetQuantity && tx.details?.startsWith("Received ") ? "Not recorded for this legacy top-up" : formatUsd(tx.amount)],
+                        tx.assetQuantity !== undefined ? ["Asset quantity", `${tx.assetQuantity.toLocaleString(undefined, { maximumFractionDigits: 8 })} ${tx.coin || ""}`] : null,
+                        tx.unitPriceUsd !== undefined ? ["USD price at credit", `${formatUsd(tx.unitPriceUsd)} per ${tx.coin || "asset"}`] : null,
+                        tx.priceQuotedAt ? ["Price quote time", new Date(tx.priceQuotedAt).toLocaleString()] : null,
                         tx.fee ? ["Fee", `$${tx.fee} ${tx.feeLabel || ""}`] : null,
                         tx.youReceive ? ["You Receive", `$${tx.youReceive.toLocaleString()}`] : null,
                         tx.coin ? ["Coin", tx.coin] : null,

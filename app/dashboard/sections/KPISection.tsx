@@ -5,7 +5,7 @@ import KPICard from '../components/KPICard';
 
 type Props = {
   userData: any;
-  assetBalance: number;
+  assetBalance: number | null;
   investmentReturns?: number;
   returnRatePercent?: number;
   marketLoading: boolean;
@@ -32,7 +32,7 @@ export default function KPISection({
 
       <KPICard
         label="Market Value"
-        value={marketLoading ? '···' : `$${assetBalance.toLocaleString()}`}
+        value={marketLoading ? '···' : assetBalance == null ? 'Unavailable' : `$${assetBalance.toLocaleString()}`}
         sub="live"
         icon={<Activity size={14} />}
         delta={0.8}

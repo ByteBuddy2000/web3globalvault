@@ -8,6 +8,7 @@ import Transaction from "@/models/Transaction";
 import mongoose from "mongoose";
 import crypto from "crypto";
 import Notification from "@/models/Notification";
+import { getAssetUsdQuote } from "@/lib/assetPricing";
 
 // --- Plan Configuration ---
 const PLANS = {
@@ -15,91 +16,6 @@ const PLANS = {
   Silver: { minAmount: 5000, durationWeeks: 14, expectedReturn: 8 },
   Diamond: { minAmount: 20000, durationWeeks: 23, expectedReturn: 12 },
 };
-
-// --- Price Caching ---
-const cryptoCache = new Map<string, { price: number; expiry: number }>();
-const stockCache = new Map<string, { price: number; expiry: number }>();
-const CACHE_TTL = 30000;
-
-// --- Helper: Get Live Prices ---
-async function getCryptoPrice(symbol: string): Promise<number> {
-  try {
-    const now = Date.now();
-    const cached = cryptoCache.get(symbol);
-    if (cached && cached.expiry > now) return cached.price;
-
-    const mapping: Record<string, string> = {
-      BTC: "bitcoin",
-      ETH: "ethereum",
-      USDT: "tether",
-      SOL: "solana",
-      TON: "the-open-network",
-    };
-
-    const id = mapping[String(symbol).toUpperCase()];
-    if (!id) return 0;
-
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 8000);
-
-    const res = await fetch(
-      `https://api.coingecko.com/api/v3/simple/price?ids=${id}&vs_currencies=usd`,
-      {
-        signal: controller.signal,
-        headers: { Accept: "application/json", "User-Agent": "Mozilla/5.0" },
-      }
-    );
-    clearTimeout(timeout);
-
-    if (!res.ok) {
-      console.error(`CoinGecko error for ${symbol}: ${res.status}`);
-      return cached?.price ?? 0;
-    }
-
-    const data = await res.json();
-    const price = Number(data[id]?.usd ?? 0) || 0;
-
-    if (price > 0) cryptoCache.set(symbol, { price, expiry: now + CACHE_TTL });
-    return price > 0 ? price : cached?.price ?? 0;
-  } catch (error) {
-    console.error(`Error fetching crypto price for ${symbol}:`, error);
-    return cryptoCache.get(symbol)?.price ?? 0;
-  }
-}
-
-async function getStockPrice(symbol: string): Promise<number> {
-  try {
-    const now = Date.now();
-    const cached = stockCache.get(symbol);
-    if (cached && cached.expiry > now) return cached.price;
-
-    const apiKey = process.env.FINNHUB_KEY;
-    if (!apiKey) return 0;
-
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 8000);
-
-    const res = await fetch(
-      `https://finnhub.io/api/v1/quote?symbol=${symbol}&token=${apiKey}`,
-      { signal: controller.signal, headers: { Accept: "application/json" } }
-    );
-    clearTimeout(timeout);
-
-    if (!res.ok) {
-      console.error(`Finnhub error for ${symbol}: ${res.status}`);
-      return cached?.price ?? 0;
-    }
-
-    const data = await res.json();
-    const price = Number(data.c ?? 0) || 0;
-
-    if (price > 0) stockCache.set(symbol, { price, expiry: now + CACHE_TTL });
-    return price > 0 ? price : cached?.price ?? 0;
-  } catch (error) {
-    console.error(`Error fetching stock price for ${symbol}:`, error);
-    return stockCache.get(symbol)?.price ?? 0;
-  }
-}
 
 type AssetLike = {
   _id?: any;
@@ -113,9 +29,13 @@ type AssetLike = {
 
 async function getLivePrice(asset: AssetLike): Promise<number> {
   const type = asset?.type?.toLowerCase();
-  if (type === "crypto") return await getCryptoPrice(asset.symbol);
-  if (type === "stock") return await getStockPrice(asset.symbol);
-  return 0;
+  if (type !== "crypto" && type !== "stock") return 0;
+  try {
+    return (await getAssetUsdQuote(asset.symbol)).priceUsd;
+  } catch (error) {
+    console.error(`Unable to get USD price for ${asset.symbol}:`, error);
+    return 0;
+  }
 }
 
 function makeReference() {

@@ -5,7 +5,7 @@ import { motion } from 'framer-motion';
 
 type Props = {
   userData: any;
-  totalInvestment: number | undefined;
+  totalInvestment: number | null | undefined;
 };
 
 export default function HeroSection({
@@ -33,7 +33,7 @@ export default function HeroSection({
           </p>
 
           <h1 className="dashboard-balance-text font-display text-2xl md:text-4xl font-bold leading-none">
-            ${(totalInvestment ?? 0).toLocaleString()}
+            {totalInvestment == null ? "—" : `$${totalInvestment.toLocaleString()}`}
           </h1>
 
           {/* KYC STATUS BADGE */}

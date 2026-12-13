@@ -29,7 +29,7 @@ type User = {
   kycVerified?: boolean;
 };
 
-type Asset = { _id: string; symbol?: string; name?: string; type?: string; quantity?: number; };
+type Asset = { _id: string; symbol?: string; name?: string; type?: string; quantity?: number; livePrice?: number | null; priceQuotedAt?: string | null; priceError?: string; };
 type Transaction = { _id: string; user?: string; type: string; amount: number; status: string; createdAt?: string; };
 type MedbedReg = { _id: string; name: string; amountXrp: number; status: string; };
 type AdminPaymentSettings = {
@@ -269,7 +269,9 @@ export default function AdminPage({ initialTab = "dashboard" }: { initialTab?: T
       });
       const d = await res.json();
       if (!res.ok) throw new Error(d.message);
-      toast.success("Top-up successful");
+      toast.success(
+        `Topped up ${topUpAmount.toLocaleString()} ${topUpAsset.symbol || "asset"} (about $${Number(d.usdValue).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD)`
+      );
       setTopUpUser(null); setTopUpAsset(null); setTopUpAmount(0); setUserAssets([]);
       fetchUsers(page, query);
     } catch (e: any) { toast.error(e.message || "Top-up failed"); }
@@ -821,9 +823,29 @@ export default function AdminPage({ initialTab = "dashboard" }: { initialTab?: T
                   value={topUpAmount}
                   onChange={(e) => setTopUpAmount(Number(e.target.value))}
                   className="w-full px-3 py-2 rounded-lg bg-white/5 border border-border-default focus:border-primary outline-none text-sm transition"
-                  min="0" step="0.01"
+                  min="0" step="any"
                 />
               </div>
+            )}
+
+            {topUpAsset && topUpAsset.livePrice != null && (
+              <div className="p-3 bg-white/5 border border-border-default rounded-lg text-sm space-y-1">
+                <div className="flex justify-between">
+                  <span className="text-text-300">Live price</span>
+                  <span>${topUpAsset.livePrice.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 8 })} / {topUpAsset.symbol}</span>
+                </div>
+                <div className="flex justify-between font-semibold">
+                  <span className="text-text-300">Estimated USD value</span>
+                  <span className="text-primary">${(topUpAmount * topUpAsset.livePrice).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                </div>
+                <p className="text-xs text-text-300">The final value uses the server-side quote when you confirm.</p>
+              </div>
+            )}
+
+            {topUpAsset && topUpAsset.livePrice == null && (
+              <p className="text-sm text-red-400">
+                {topUpAsset.priceError || `USD price unavailable for ${topUpAsset.symbol}. Top-up is disabled until a valid quote is available.`}
+              </p>
             )}
 
             {topUpAsset && topUpAmount > 0 && (
@@ -835,7 +857,7 @@ export default function AdminPage({ initialTab = "dashboard" }: { initialTab?: T
 
             <div className="flex gap-2 justify-end pt-2">
               <button onClick={() => { setTopUpUser(null); setUserAssets([]); setTopUpAsset(null); setTopUpAmount(0); }} className="px-4 py-2 rounded-lg border border-border-default text-sm hover:bg-white/5 transition">Cancel</button>
-              <button onClick={doTopUp} disabled={!topUpAsset || !Number.isFinite(topUpAmount) || topUpAmount <= 0} className="px-4 py-2 rounded-lg bg-primary/20 border border-primary/30 text-primary text-sm hover:bg-primary/30 disabled:opacity-50 disabled:cursor-not-allowed transition">Confirm</button>
+              <button onClick={doTopUp} disabled={!topUpAsset || topUpAsset.livePrice == null || !Number.isFinite(topUpAmount) || topUpAmount <= 0} className="px-4 py-2 rounded-lg bg-primary/20 border border-primary/30 text-primary text-sm hover:bg-primary/30 disabled:opacity-50 disabled:cursor-not-allowed transition">Confirm</button>
             </div>
           </div>
         </div>

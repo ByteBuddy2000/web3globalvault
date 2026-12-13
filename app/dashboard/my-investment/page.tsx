@@ -59,7 +59,8 @@ export default function Page() {
 
   const totalInvested = investments.reduce((sum, inv) => sum + Number(inv.amount || 0), 0);
   const activeInvestments = investments.filter(inv => inv.status === 'Active').length;
-  const totalAssets = assets.reduce((sum, a) => sum + (a.quantity * (a.livePrice || a.price || 0)), 0);
+  const assetPricesIncomplete = assets.some(a => !Number.isFinite(a.livePrice) || a.livePrice <= 0);
+  const totalAssets = assets.reduce((sum, a) => sum + (a.quantity * (a.livePrice || 0)), 0);
 
   return (
     <div className="min-h-screen text-white">
@@ -112,7 +113,7 @@ export default function Page() {
               },
               {
                 label: 'Total Assets',
-                value: `$${totalAssets.toLocaleString('en-US', { maximumFractionDigits: 0 })}`,
+                value: assetPricesIncomplete ? 'Incomplete price data' : `$${totalAssets.toLocaleString('en-US', { maximumFractionDigits: 0 })}`,
                 icon: PieChart,
                 textColor: 'text-blue-400'
               },
@@ -336,7 +337,9 @@ export default function Page() {
                     <div className="grid grid-cols-2 gap-2 mt-3">
                       <div>
                         <p className="text-xs text-muted">Price</p>
-                        <p className="text-sm font-semibold text-accent">${(asset.livePrice || asset.price).toFixed(2)}</p>
+                        <p className="text-sm font-semibold text-accent">
+                          {Number.isFinite(asset.livePrice) && asset.livePrice > 0 ? `$${asset.livePrice.toFixed(2)}` : 'Unavailable'}
+                        </p>
                       </div>
                       <div>
                         <p className="text-xs text-muted">Qty</p>
