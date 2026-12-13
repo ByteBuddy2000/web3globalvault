@@ -251,6 +251,22 @@ export default function AdminPage({ initialTab = "dashboard" }: { initialTab?: T
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || "Failed to load assets");
       setUserAssets(data.assets || []);
+      fetch(`/api/admin/users/assets?userId=${u._id}&prices=1`)
+        .then(async (priceRes) => {
+          const priceData = await priceRes.json();
+          if (!priceRes.ok) throw new Error(priceData.message || "Failed to load asset prices");
+          const pricedAssets = priceData.assets || [];
+          setUserAssets(pricedAssets);
+          setTopUpAsset((currentAsset) => currentAsset
+            ? pricedAssets.find((asset: Asset) => asset._id === currentAsset._id) || currentAsset
+            : null);
+        })
+        .catch((error) => {
+          console.error("Failed to load top-up price quotes:", error);
+          const message = "Price quote unavailable. Close and reopen this dialog to retry.";
+          setUserAssets((currentAssets) => currentAssets.map((asset) => ({ ...asset, priceError: message })));
+          setTopUpAsset((currentAsset) => currentAsset ? { ...currentAsset, priceError: message } : null);
+        });
     } catch (e: any) {
       const message = e.message || "Failed to load assets";
       setAssetsError(message);

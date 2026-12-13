@@ -48,15 +48,24 @@ export default function BalanceCard({
     refreshInterval: 15000,
     dedupingInterval: 5000,
   });
+  const { data: priceData, isLoading: loadingPrices } = useSWR(
+    data?.assets ? "/api/assets/prices" : null,
+    fetcher,
+    { revalidateOnFocus: true, refreshInterval: 60000, dedupingInterval: 5000 }
+  );
 
   const loadingBalance = isLoading;
-  const priceIncomplete = Array.isArray(data?.assets) &&
-    data.assets.some((asset: any) => Number(asset.quantity ?? 0) > 0 && asset.priceUnavailable);
+  const hasHeldAssets = Array.isArray(data?.assets) &&
+    data.assets.some((asset: any) => Number(asset.quantity ?? 0) > 0);
+  const priceIncomplete = hasHeldAssets &&
+    Array.isArray(priceData?.priceUnavailableSymbols) &&
+    priceData.priceUnavailableSymbols.length > 0;
+  const waitingForPrices = hasHeldAssets && (!priceData || loadingPrices);
   const totalBalance =
-    data && Array.isArray(data.assets) && !priceIncomplete
+    data && Array.isArray(data.assets) && !priceIncomplete && !waitingForPrices
       ? data.assets.reduce((sum: number, a: any) => {
           const qty = Number(a.quantity ?? 0);
-          const price = Number(a.livePrice ?? a.price ?? 0);
+          const price = Number(priceData?.quotes?.[String(a.symbol || "").toUpperCase()] ?? 0);
           return sum + qty * price;
         }, 0)
       : null;
@@ -118,6 +127,8 @@ export default function BalanceCard({
                   "****.**"
                 ) : priceIncomplete ? (
                   "Unavailable"
+                ) : waitingForPrices ? (
+                  "Loading prices..."
                 ) : totalBalance !== null ? (
                   `$${totalBalance.toLocaleString(undefined, {
                     minimumFractionDigits: 2,

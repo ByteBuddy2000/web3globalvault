@@ -31,7 +31,36 @@ export default function Page() {
       if (res.ok) {
         const data = await res.json();
         setInvestments(data.investments || []);
-        setAssets(data.assets || []);
+        const loadedAssets = data.assets || [];
+        setAssets(loadedAssets);
+        setLoading(false);
+
+        fetch('/api/assets/prices', { credentials: 'include' })
+          .then(async (priceResponse) => {
+            if (!priceResponse.ok) throw new Error('Failed to fetch asset prices');
+            return priceResponse.json();
+          })
+          .then((priceData) => {
+            const quotes: Record<string, number> = priceData.quotes || {};
+            const unavailable = new Set<string>(priceData.priceUnavailableSymbols || []);
+            setAssets(loadedAssets.map((asset: any) => {
+              const symbol = String(asset.symbol || '').toUpperCase();
+              return {
+                ...asset,
+                livePrice: quotes[symbol],
+                priceUnavailable: unavailable.has(symbol),
+                pricePending: false,
+              };
+            }));
+          })
+          .catch((error) => {
+            console.error('Failed to load investment asset prices:', error);
+            setAssets(loadedAssets.map((asset: any) => ({
+              ...asset,
+              priceUnavailable: Number(asset.quantity ?? 0) > 0,
+              pricePending: false,
+            })));
+          });
       }
     } catch (err) {
       console.error('Failed to fetch investments:', err);
@@ -59,8 +88,9 @@ export default function Page() {
 
   const totalInvested = investments.reduce((sum, inv) => sum + Number(inv.amount || 0), 0);
   const activeInvestments = investments.filter(inv => inv.status === 'Active').length;
+  const assetPricesPending = assets.some(a => a.quantity > 0 && a.pricePending);
   const assetPricesIncomplete = assets.some(
-    a => a.quantity > 0 && (!Number.isFinite(a.livePrice) || a.livePrice <= 0)
+    a => a.quantity > 0 && !a.pricePending && (!Number.isFinite(a.livePrice) || a.livePrice <= 0)
   );
   const totalAssets = assets.reduce((sum, a) => sum + (a.quantity * (a.livePrice || 0)), 0);
 
@@ -115,7 +145,7 @@ export default function Page() {
               },
               {
                 label: 'Total Assets',
-                value: assetPricesIncomplete ? 'Incomplete price data' : `$${totalAssets.toLocaleString('en-US', { maximumFractionDigits: 0 })}`,
+                value: assetPricesPending ? 'Loading prices...' : assetPricesIncomplete ? 'Incomplete price data' : `$${totalAssets.toLocaleString('en-US', { maximumFractionDigits: 0 })}`,
                 icon: PieChart,
                 textColor: 'text-blue-400'
               },
@@ -340,7 +370,11 @@ export default function Page() {
                       <div>
                         <p className="text-xs text-muted">Price</p>
                         <p className="text-sm font-semibold text-accent">
-                          {Number.isFinite(asset.livePrice) && asset.livePrice > 0 ? `$${asset.livePrice.toFixed(2)}` : 'Unavailable'}
+                          {asset.pricePending
+                            ? 'Loading...'
+                            : Number.isFinite(asset.livePrice) && asset.livePrice > 0
+                              ? `$${asset.livePrice.toFixed(2)}`
+                              : 'Unavailable'}
                         </p>
                       </div>
                       <div>

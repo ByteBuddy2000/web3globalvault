@@ -19,9 +19,10 @@ export async function GET(req: NextRequest) {
     }
 
     const assets = await Asset.find({ user: userId }).select("_id symbol name type quantity").lean();
-    const { quotes, unavailable } = await getAssetUsdQuotes(
-      assets.map((asset) => asset.symbol || "")
-    );
+    const wantsPrices = new URL(req.url).searchParams.get("prices") === "1";
+    const { quotes, unavailable } = wantsPrices
+      ? await getAssetUsdQuotes(assets.map((asset) => asset.symbol || ""))
+      : { quotes: {}, unavailable: {} };
     return NextResponse.json({
       assets: assets.map((asset) => {
         const symbol = String(asset.symbol || "").trim().toUpperCase();

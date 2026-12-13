@@ -14,6 +14,7 @@ type Asset = {
   price?: number;
   livePrice?: number;
   priceUnavailable?: boolean;
+  pricePending?: boolean;
   change?: number;
   changePercent?: number;
 };
@@ -23,49 +24,6 @@ const CRYPTO_SYMBOLS = ['BTC', 'ETH', 'USDT', 'SOL', 'XRP', 'SHIB', 'SHIBA', 'AV
 const CRYPTO_ICONS: Record<string, string> = {
   BTC: '₿', ETH: 'Ξ', USDT: '₮', SOL: '◎', XRP: '✕', SHIB: 'S', SHIBA: 'S',
 };
-
-async function fetchLivePrices(assets: Asset[]): Promise<Record<string, { price: number; change: number; changePercent: number }>> {
-  const result: Record<string, { price: number; change: number; changePercent: number }> = {};
-
-  const cryptos = assets.filter(a => CRYPTO_SYMBOLS.includes(a.symbol.toUpperCase()));
-  const stocks  = assets.filter(a => !CRYPTO_SYMBOLS.includes(a.symbol.toUpperCase()));
-
-  await Promise.allSettled([
-    // Crypto prices
-    (async () => {
-      if (!cryptos.length) return;
-      const idsMap: Record<string, string> = { BTC: 'bitcoin', ETH: 'ethereum', USDT: 'tether', SOL: 'solana', XRP: 'ripple', SHIB: 'shiba-inu', AVAX: 'avalanche-2', DOGE: 'dogecoin', ADA: 'cardano' };
-      const ids = cryptos.map(a => idsMap[a.symbol.toUpperCase()]).filter(Boolean).join(',');
-      const res = await fetch(`/api/coingecko?ids=${encodeURIComponent(ids)}`);
-      if (!res.ok) return;
-      const data = await res.json();
-      for (const a of cryptos) {
-        const id = idsMap[a.symbol.toUpperCase()];
-        if (data[id]?.usd) {
-          result[a.symbol.toUpperCase()] = { price: data[id].usd, change: 0, changePercent: 0 };
-        }
-      }
-    })(),
-
-    // Stock prices
-    (async () => {
-      if (!stocks.length) return;
-      const syms = stocks.map(a => a.symbol).join(',');
-      const res = await fetch(`/api/stock-prices?symbols=${encodeURIComponent(syms)}`);
-      if (!res.ok) return;
-      const data = await res.json();
-      for (const item of data.result || []) {
-        result[item.symbol] = {
-          price: item.price ?? 0,
-          change: item.change ?? 0,
-          changePercent: item.changePercent ?? 0,
-        };
-      }
-    })(),
-  ]);
-
-  return result;
-}
 
 export default function AssetsPage() {
   const [assets, setAssets] = useState<Asset[]>([]);
@@ -83,18 +41,42 @@ export default function AssetsPage() {
 
     try {
       const res = await fetch('/api/assets', { credentials: 'include' });
+      if (!res.ok) throw new Error('Failed to fetch assets');
       const data = await res.json();
       const fetched: Asset[] = data.assets || [];
       setAssets(fetched);
+      setLastUpdated(new Date());
+      setLoading(false);
 
       if (fetched.length) {
-        const prices = await fetchLivePrices(fetched);
-        setLivePrices(prices);
+        const priceRes = await fetch('/api/assets/prices', { credentials: 'include' });
+        if (!priceRes.ok) throw new Error('Failed to fetch asset prices');
+        const priceData = await priceRes.json();
+        const quotes: Record<string, number> = priceData.quotes || {};
+        const unavailable = new Set<string>(priceData.priceUnavailableSymbols || []);
+        setLivePrices(Object.fromEntries(
+          Object.entries(quotes).map(([symbol, price]) => [
+            symbol,
+            { price, change: 0, changePercent: 0 },
+          ])
+        ));
+        setAssets(fetched.map((asset) => {
+          const symbol = asset.symbol.toUpperCase();
+          return {
+            ...asset,
+            livePrice: quotes[symbol],
+            pricePending: false,
+            priceUnavailable: unavailable.has(symbol),
+          };
+        }));
       }
-
-      setLastUpdated(new Date());
-    } catch {
-      //
+    } catch (error) {
+      console.error('Failed to load assets or prices:', error);
+      setAssets((currentAssets) => currentAssets.map((asset) => ({
+        ...asset,
+        pricePending: false,
+        priceUnavailable: Number(asset.quantity ?? 0) > 0,
+      })));
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -117,11 +99,13 @@ export default function AssetsPage() {
   });
 
   const assetPrice = (asset: Asset) =>
-    asset.priceUnavailable
+    asset.pricePending || asset.priceUnavailable
       ? null
-      : asset.livePrice ?? livePrices[asset.symbol.toUpperCase()]?.price ?? asset.price ?? 0;
+      : asset.livePrice ?? livePrices[asset.symbol.toUpperCase()]?.price ?? 0;
   const priceIncomplete = (items: Asset[]) =>
     items.some(asset => asset.quantity > 0 && asset.priceUnavailable);
+  const pricesPending = (items: Asset[]) =>
+    items.some(asset => asset.quantity > 0 && asset.pricePending);
   const portfolioValue = (items: Asset[]) => items.reduce(
     (sum, asset) => sum + (assetPrice(asset) ?? 0) * (asset.quantity ?? 0),
     0
@@ -210,9 +194,9 @@ export default function AssetsPage() {
         {/* Summary Cards */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 14, marginBottom: 28 }}>
           {[
-            { title: 'Total Portfolio', value: priceIncomplete(assets) ? 'Incomplete price data' : `$${fmt(totalValue)}`, icon: <Wallet size={13} />, delay: 0.05 },
-            { title: 'Crypto Holdings', value: priceIncomplete(cryptoAssets) ? 'Incomplete price data' : `$${fmt(totalCryptoValue)}`, icon: <BarChart2 size={13} />, delay: 0.1 },
-            { title: 'Stock Holdings',  value: priceIncomplete(stockAssets) ? 'Incomplete price data' : `$${fmt(totalStockValue)}`,  icon: <ArrowUpRight size={13} />, delay: 0.15 },
+            { title: 'Total Portfolio', value: priceIncomplete(assets) ? 'Incomplete price data' : pricesPending(assets) ? 'Loading prices...' : `$${fmt(totalValue)}`, icon: <Wallet size={13} />, delay: 0.05 },
+            { title: 'Crypto Holdings', value: priceIncomplete(cryptoAssets) ? 'Incomplete price data' : pricesPending(cryptoAssets) ? 'Loading prices...' : `$${fmt(totalCryptoValue)}`, icon: <BarChart2 size={13} />, delay: 0.1 },
+            { title: 'Stock Holdings',  value: priceIncomplete(stockAssets) ? 'Incomplete price data' : pricesPending(stockAssets) ? 'Loading prices...' : `$${fmt(totalStockValue)}`,  icon: <ArrowUpRight size={13} />, delay: 0.15 },
           ].map(card => (
             <motion.div
               key={card.title}
@@ -435,7 +419,7 @@ export default function AssetsPage() {
                   {/* Value + portfolio % */}
                   <div>
                     <div style={{ fontSize: 13, fontWeight: 700, color: '#f9fafb' }}>
-                      {price == null ? 'Unavailable' : `$${fmt(value)}`}
+                      {price == null ? asset.priceUnavailable ? 'Unavailable' : 'Loading...' : `$${fmt(value)}`}
                     </div>
                     <div style={{ marginTop: 5 }}>
                       <div style={{ height: 3, background: 'rgba(255,255,255,0.06)', borderRadius: 2, overflow: 'hidden', width: 80 }}>

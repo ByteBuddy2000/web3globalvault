@@ -76,12 +76,11 @@ export async function GET(req: NextRequest) {
 
     const investments = await Investment.find({ user: user._id }).populate("asset");
 
-    const assetsWithPrices = await Promise.all(
-      (user.assets || []).map(async (a: any) => ({
-        ...a.toObject(),
-        livePrice: await getLivePrice(a as AssetLike),
-      }))
-    );
+    const assetsWithPrices = (user.assets || []).map((asset: any) => ({
+      ...asset.toObject(),
+      livePrice: null,
+      pricePending: Number(asset.quantity ?? 0) > 0,
+    }));
 
     return NextResponse.json({ investments: investments || [], assets: assetsWithPrices });
   } catch (err) {

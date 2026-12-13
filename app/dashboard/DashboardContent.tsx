@@ -23,6 +23,7 @@ type Asset = {
   price?: number;
   livePrice?: number;
   priceUnavailable?: boolean;
+  pricePending?: boolean;
 };
 
 type Transaction = {
@@ -57,15 +58,55 @@ export default function DashboardContent() {
   }, []);
 
   useEffect(() => {
-    fetch('/api/assets?summary=1', { credentials: 'include' })
-      .then(r => r.json())
-      .then(setAssetSummary);
-  }, []);
+    let active = true;
+    async function loadAssets() {
+      try {
+        const response = await fetch('/api/assets', { credentials: 'include' });
+        if (!response.ok) throw new Error('Failed to load assets');
+        const data = await response.json();
+        const userAssets: Asset[] = data.assets || [];
+        if (!active) return;
+        setAssets(userAssets);
 
-  useEffect(() => {
-    fetch('/api/assets', { credentials: 'include' })
-      .then(r => r.json())
-      .then(d => setAssets(d.assets || []));
+        const priceResponse = await fetch('/api/assets/prices', { credentials: 'include' });
+        if (!priceResponse.ok) throw new Error('Failed to load asset prices');
+        const priceData = await priceResponse.json();
+        if (!active) return;
+
+        const quotes: Record<string, number> = priceData.quotes || {};
+        const unavailable = new Set<string>(priceData.priceUnavailableSymbols || []);
+        setMarketPrices(quotes);
+        setAssets(userAssets.map((asset) => {
+          const symbol = asset.symbol.toUpperCase();
+          return {
+            ...asset,
+            livePrice: quotes[symbol],
+            pricePending: false,
+            priceUnavailable: unavailable.has(symbol),
+          };
+        }));
+        const total = userAssets.reduce(
+          (sum, asset) => sum + asset.quantity * (quotes[asset.symbol.toUpperCase()] || 0),
+          0
+        );
+        setAssetSummary({
+          totalBalance: Number(total.toFixed(2)),
+          priceUnavailableSymbols: [...unavailable],
+        });
+      } catch (error) {
+        console.error('Failed to load assets and prices:', error);
+        if (active) {
+          setAssets((currentAssets) => currentAssets.map((asset) => ({
+            ...asset,
+            pricePending: false,
+            priceUnavailable: Number(asset.quantity ?? 0) > 0,
+          })));
+          setAssetSummary({ totalBalance: 0, priceUnavailableSymbols: ['Price service'] });
+        }
+      }
+    }
+    loadAssets();
+    return () => { active = false; };
   }, []);
 
   useEffect(() => {

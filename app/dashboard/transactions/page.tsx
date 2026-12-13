@@ -39,7 +39,7 @@ export default function TransactionsPage() {
     }
     fetchTransactions();
 
-    fetch("/api/assets?summary=1")
+    fetch("/api/assets/prices?summary=1")
       .then(async (res) => {
         if (!res.ok) throw new Error("Failed to fetch portfolio value");
         return res.json();
@@ -52,7 +52,11 @@ export default function TransactionsPage() {
         }
         if (Number.isFinite(data.totalBalance)) setPortfolioValueUsd(data.totalBalance);
       })
-      .catch((err) => console.error("Failed to fetch portfolio value", err));
+      .catch((err) => {
+        console.error("Failed to fetch portfolio value", err);
+        setPortfolioPriceIncomplete(true);
+        setUnpricedPortfolioSymbols(["Price service"]);
+      });
   }, []);
 
   const getTypeIcon = (type: string) => {
@@ -84,7 +88,7 @@ export default function TransactionsPage() {
         <div className="rounded-xl border border-white/10 bg-white/5 px-4 py-3">
           <p className="text-xs text-muted">Current portfolio value (live estimate)</p>
           <p className="text-lg font-bold text-white">
-            {portfolioPriceIncomplete ? "Incomplete price data" : portfolioValueUsd == null ? "—" : currency.format(portfolioValueUsd)}
+            {portfolioPriceIncomplete ? "Incomplete price data" : portfolioValueUsd == null ? "Loading prices..." : currency.format(portfolioValueUsd)}
           </p>
           {unpricedPortfolioSymbols.length > 0 && (
             <p className="text-xs text-amber-400">
