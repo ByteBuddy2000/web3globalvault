@@ -50,13 +50,6 @@ export function CardDisplay() {
   const primaryCard = cards[0];
   const maskCardNumber = (num: string) => num.slice(-4).padStart(num.length, '•');
 
-  const tierConfig: Record<string, any> = {
-    BASIC: { daily: '$5K', monthly: '$50K', fee: 'Free' },
-    SILVER: { daily: '$10K', monthly: '$100K', fee: '$5/mo' },
-    GOLD: { daily: '$25K', monthly: '$250K', fee: '$15/mo' },
-    PLATINUM: { daily: '$50K', monthly: '$500K', fee: '$30/mo' },
-  };
-
   return (
     <motion.div
       initial={{ opacity: 0, y: 24 }}

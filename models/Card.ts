@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { CARD_TIER_CONFIG } from "@/lib/cardTierConfig";
 
 const CardSchema = new mongoose.Schema({
   user: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
@@ -9,8 +10,8 @@ const CardSchema = new mongoose.Schema({
   cvv: { type: String, required: true },
   tierLevel: { type: String, enum: ["BASIC", "SILVER", "GOLD", "PLATINUM"], default: "BASIC" },
   balance: { type: Number, default: 0 },
-  dailyLimit: { type: Number, default: 5000 },
-  monthlyLimit: { type: Number, default: 50000 },
+  dailyLimit: { type: Number, default: CARD_TIER_CONFIG.BASIC.dailyLimit },
+  monthlyLimit: { type: Number, default: CARD_TIER_CONFIG.BASIC.monthlyLimit },
   dailySpent: { type: Number, default: 0 },
   monthlySpent: { type: Number, default: 0 },
   status: { type: String, enum: ["ACTIVE", "INACTIVE", "BLOCKED", "PENDING", "ARCHIVED"], default: "PENDING" },
@@ -26,7 +27,7 @@ const CardSchema = new mongoose.Schema({
   paymentVerificationStatus: { type: String, enum: ["PENDING_APPROVAL", "APPROVED", "REJECTED"], default: "PENDING_APPROVAL" },
   
   /* ─── Payment Details ─── */
-  paymentAmount: { type: Number, default: 0 },
+  paymentAmount: { type: Number, default: CARD_TIER_CONFIG.BASIC.paymentFee },
   paymentMethod: { type: String, default: "USDT" },
   paymentCurrency: { type: String, default: "USDT", enum: ["USDT", "BNB", "ETH"] },
   usdtAddress: { type: String, default: "" }, // USDT wallet address for payment

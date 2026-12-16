@@ -1,6 +1,7 @@
 import { NextResponse, NextRequest } from "next/server";
 import { getToken } from "next-auth/jwt";
 import connectDB from "@/lib/mongodb";
+import { CARD_TIER_CONFIG, type CardTier } from "@/lib/cardTierConfig";
 import Card from "@/models/Card";
 import User from "@/models/User";
 
@@ -130,14 +131,7 @@ export async function POST(req: NextRequest) {
     }
 
     // Tier-based limits and fees
-    const tierConfig: Record<string, any> = {
-      BASIC: { dailyLimit: 5000, monthlyLimit: 50000, balance: 1000, paymentFee: 0 },
-      SILVER: { dailyLimit: 10000, monthlyLimit: 100000, balance: 5000, paymentFee: 5 },
-      GOLD: { dailyLimit: 25000, monthlyLimit: 250000, balance: 10000, paymentFee: 15 },
-      PLATINUM: { dailyLimit: 50000, monthlyLimit: 500000, balance: 25000, paymentFee: 30 },
-    };
-
-    const config = tierConfig[tierLevel] || tierConfig.BASIC;
+    const config = CARD_TIER_CONFIG[tierLevel as CardTier] || CARD_TIER_CONFIG.BASIC;
 
     // Create card in DRAFT status (not yet submitted)
     const newCard = new Card({

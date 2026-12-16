@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { motion, AnimatePresence } from "framer-motion";
+import { CARD_TIER_CONFIG } from "@/lib/cardTierConfig";
 
 type Card = {
   _id: string;
@@ -33,10 +34,10 @@ type Card = {
 
 /* ─── Tier config ────────────────────────────────────────────── */
 const TIERS: Record<string, any> = {
-  BASIC: { label: "Basic", daily: "$5K", monthly: "$50K", fee: "15", feeNum: 15, accent: "#888a96", accentDim: "rgba(136,138,150,0.12)", cardBg: "linear-gradient(135deg,#1a1a24 0%,#13131c 100%)", cardLine: "rgba(136,138,150,0.25)", rank: 0 },
-  SILVER: { label: "Silver", daily: "$10K", monthly: "$100K", fee: "$20", feeNum: 20, accent: "#b0b8c8", accentDim: "rgba(176,184,200,0.12)", cardBg: "linear-gradient(135deg,#1c1e26 0%,#14151f 100%)", cardLine: "rgba(176,184,200,0.3)", rank: 1 },
-  GOLD: { label: "Gold", daily: "$25K", monthly: "$250K", fee: "$25", feeNum: 25, accent: "#c9a84c", accentDim: "rgba(201,168,76,0.12)", cardBg: "linear-gradient(135deg,#1e1a0e 0%,#141108 100%)", cardLine: "rgba(201,168,76,0.35)", rank: 2 },
-  PLATINUM: { label: "Platinum", daily: "$50K", monthly: "$500K", fee: "$30", feeNum: 30, accent: "#818cf8", accentDim: "rgba(129,140,248,0.12)", cardBg: "linear-gradient(135deg,#0f0e1a 0%,#0a0914 100%)", cardLine: "rgba(129,140,248,0.35)", rank: 3 },
+  BASIC: { label: "Basic", daily: `$${CARD_TIER_CONFIG.BASIC.dailyLimit / 1000}K`, monthly: `$${CARD_TIER_CONFIG.BASIC.monthlyLimit / 1000}K`, fee: `$${CARD_TIER_CONFIG.BASIC.paymentFee.toLocaleString()} USDT`, accent: "#888a96", accentDim: "rgba(136,138,150,0.12)", cardBg: "linear-gradient(135deg,#1a1a24 0%,#13131c 100%)", cardLine: "rgba(136,138,150,0.25)", rank: 0 },
+  SILVER: { label: "Silver", daily: `$${CARD_TIER_CONFIG.SILVER.dailyLimit / 1000}K`, monthly: `$${CARD_TIER_CONFIG.SILVER.monthlyLimit / 1000}K`, fee: `$${CARD_TIER_CONFIG.SILVER.paymentFee.toLocaleString()} USDT`, accent: "#b0b8c8", accentDim: "rgba(176,184,200,0.12)", cardBg: "linear-gradient(135deg,#1c1e26 0%,#14151f 100%)", cardLine: "rgba(176,184,200,0.3)", rank: 1 },
+  GOLD: { label: "Gold", daily: `$${CARD_TIER_CONFIG.GOLD.dailyLimit / 1000}K`, monthly: `$${CARD_TIER_CONFIG.GOLD.monthlyLimit / 1000}K`, fee: `$${CARD_TIER_CONFIG.GOLD.paymentFee.toLocaleString()} USDT`, accent: "#c9a84c", accentDim: "rgba(201,168,76,0.12)", cardBg: "linear-gradient(135deg,#1e1a0e 0%,#141108 100%)", cardLine: "rgba(201,168,76,0.35)", rank: 2 },
+  PLATINUM: { label: "Platinum", daily: `$${CARD_TIER_CONFIG.PLATINUM.dailyLimit / 1000}K`, monthly: `$${CARD_TIER_CONFIG.PLATINUM.monthlyLimit / 1000}K`, fee: `$${CARD_TIER_CONFIG.PLATINUM.paymentFee.toLocaleString()} USDT`, accent: "#818cf8", accentDim: "rgba(129,140,248,0.12)", cardBg: "linear-gradient(135deg,#0f0e1a 0%,#0a0914 100%)", cardLine: "rgba(129,140,248,0.35)", rank: 3 },
 };
 
 const STATUS_COLOR: Record<string, string> = {
@@ -643,7 +644,7 @@ export default function CardsPage() {
 
                 <div style={{ padding: 16, borderRadius: 12, background: "#10b98120", border: "1px solid #10b981", marginBottom: 24 }}>
                   <div style={{ fontSize: 12, fontWeight: 600, color: "#10b981", marginBottom: 8 }}>Payment Amount</div>
-                  <div style={{ fontSize: 20, fontWeight: 800, color: "#fff" }}>${selectedCard.paymentAmount} XRP</div>
+                  <div style={{ fontSize: 20, fontWeight: 800, color: "#fff" }}>${selectedCard.paymentAmount.toLocaleString()} {selectedCard.paymentCurrency || "USDT"}</div>
                 </div>
 
                 <div style={{ marginBottom: 24 }}>

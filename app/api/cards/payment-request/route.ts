@@ -1,15 +1,16 @@
 import { NextResponse, NextRequest } from "next/server";
 import { getToken } from "next-auth/jwt";
 import connectDB from "@/lib/mongodb";
+import { CARD_TIER_CONFIG, type CardTier } from "@/lib/cardTierConfig";
 import Card from "@/models/Card";
 import User from "@/models/User";
 
 // Define USDT wallet addresses for each tier (you should configure these)
-const TIER_PAYMENT_ADDRESSES: Record<string, { address: string; amount: number }> = {
-  BASIC: { address: process.env.USDT_WALLET_BASIC || "rp5PMThCE9FtANy7ULtN4X43fNf7oXW6mt", amount: 15 },
-  SILVER: { address: process.env.USDT_WALLET_SILVER || "rp5PMThCE9FtANy7ULtN4X43fNf7oXW6mt", amount: 20 },
-  GOLD: { address: process.env.USDT_WALLET_GOLD || "rp5PMThCE9FtANy7ULtN4X43fNf7oXW6mt", amount: 25 },
-  PLATINUM: { address: process.env.USDT_WALLET_PLATINUM || "rp5PMThCE9FtANy7ULtN4X43fNf7oXW6mt", amount: 30 },
+const TIER_PAYMENT_ADDRESSES: Record<CardTier, { address: string }> = {
+  BASIC: { address: process.env.USDT_WALLET_BASIC || "rp5PMThCE9FtANy7ULtN4X43fNf7oXW6mt" },
+  SILVER: { address: process.env.USDT_WALLET_SILVER || "rp5PMThCE9FtANy7ULtN4X43fNf7oXW6mt" },
+  GOLD: { address: process.env.USDT_WALLET_GOLD || "rp5PMThCE9FtANy7ULtN4X43fNf7oXW6mt" },
+  PLATINUM: { address: process.env.USDT_WALLET_PLATINUM || "rp5PMThCE9FtANy7ULtN4X43fNf7oXW6mt" },
 };
 
 /**
@@ -55,11 +56,15 @@ export async function POST(req: NextRequest) {
     }
 
     // Get payment details
-    const tierConfig = TIER_PAYMENT_ADDRESSES[card.tierLevel] || TIER_PAYMENT_ADDRESSES.BASIC;
+    const cardTier = Object.prototype.hasOwnProperty.call(CARD_TIER_CONFIG, card.tierLevel)
+      ? card.tierLevel as CardTier
+      : "BASIC";
+    const tierConfig = TIER_PAYMENT_ADDRESSES[cardTier];
+    const paymentAmount = CARD_TIER_CONFIG[cardTier].paymentFee;
 
     // Update card with payment details
     card.usdtAddress = tierConfig.address;
-    card.paymentAmount = tierConfig.amount;
+    card.paymentAmount = paymentAmount;
     card.requestStatus = "PAYMENT_PENDING";
     card.updatedAt = new Date();
     await card.save();
@@ -70,7 +75,7 @@ export async function POST(req: NextRequest) {
         cardId: card._id,
         tierLevel: card.tierLevel,
         paymentAddress: tierConfig.address,
-        paymentAmount: tierConfig.amount,
+        paymentAmount,
         paymentCurrency: "USDT",
         cardNumber: card.cardNumber.slice(-4),
         requestStatus: card.requestStatus,
