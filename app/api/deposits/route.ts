@@ -9,6 +9,7 @@ import Transaction from "@/models/Transaction";
 import { getGridFS } from "@/lib/gridfs";
 import { encryptPaymentSecret } from "@/lib/paymentSecrets";
 import { isValidCryptoAddress } from "@/lib/cryptoAddressValidation";
+import { getAssetUsdQuote } from "@/lib/assetPricing";
 
 const METHODS = ["bank", "card", "paypal", "giftcard", "cashapp", "crypto"] as const;
 type DepositMethod = (typeof METHODS)[number];
@@ -57,6 +58,10 @@ export async function POST(req: NextRequest) {
     let giftCardType: string | undefined;
     let coin = "USD";
     let details = "";
+    let assetQuantity: number | undefined;
+    let originalAmount: number | undefined;
+    let unitPriceUsd: number | undefined;
+    let priceQuotedAt: Date | undefined;
 
     if (["bank", "card", "paypal", "cashapp"].includes(method)) {
       if (paymentReference.length < 4 || paymentReference.length > 160) {
@@ -155,16 +160,37 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ message: "This crypto network is not verified and enabled by the administrator" }, { status: 400 });
       }
       cryptoTransactionHash = transactionHash.toLowerCase();
+      assetQuantity = amount;
+      originalAmount = amount;
+      originalCurrency = coin;
+      try {
+        const quote = await getAssetUsdQuote(coin);
+        unitPriceUsd = quote.priceUsd;
+        priceQuotedAt = quote.quotedAt;
+      } catch {
+        unitPriceUsd = undefined;
+        priceQuotedAt = undefined;
+      }
       details = `Crypto deposit of ${amount} ${coin} via ${network}; transaction ${transactionHash}`;
     }
 
     try {
       const transaction = await Transaction.create({
         user: user._id,
+        userName: user.fullName,
+        userEmail: user.email,
+        userAccountNumber: user.accountNumber,
         type: "Deposit",
-        amount: method === "giftcard" ? 0 : amount,
-        originalAmount: method === "giftcard" ? amount : undefined,
-        originalCurrency: method === "giftcard" ? originalCurrency : undefined,
+        amount: method === "giftcard"
+          ? 0
+          : method === "crypto"
+            ? (unitPriceUsd && assetQuantity ? Math.round(assetQuantity * unitPriceUsd * 100) / 100 : 0)
+            : amount,
+        assetQuantity: method === "crypto" ? assetQuantity : undefined,
+        unitPriceUsd,
+        priceQuotedAt,
+        originalAmount: method === "giftcard" || method === "crypto" ? (originalAmount ?? amount) : undefined,
+        originalCurrency: method === "giftcard" || method === "crypto" ? (originalCurrency || (method === "giftcard" ? "USD" : coin)) : undefined,
         giftCardBrand,
         giftCardRegion,
         giftCardType,

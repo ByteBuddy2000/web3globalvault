@@ -10,6 +10,10 @@ import {
 interface Transaction {
   _id: string;
   user: string;
+  userId?: string;
+  userName?: string;
+  userEmail?: string;
+  userAccountNumber?: string;
   type: "Deposit" | "Withdraw" | "Investment" | "Dividend";
   amount: number;
   fee?: number;
@@ -223,13 +227,21 @@ export default function AdminTransactionsPage() {
                         <p className="font-semibold text-sm">{tx.type}</p>
                         {tx.coin && <span className="text-xs px-1.5 py-0.5 rounded bg-white/10 text-text-200">{tx.coin}</span>}
                       </div>
-                      <p className="text-xs text-text-300 truncate font-mono">{tx.user}</p>
+                      <div className="mt-0.5 text-xs text-text-300 truncate">
+                        <p className="font-semibold text-text-200">{tx.userName || tx.user}</p>
+                        {tx.userEmail && <p className="truncate">{tx.userEmail}</p>}
+                        {tx.userAccountNumber && <p className="font-mono truncate">Account: {tx.userAccountNumber}</p>}
+                      </div>
                     </div>
                   </div>
 
                   <div className="flex items-center gap-3 ml-12 sm:ml-0">
                     <span className="font-bold text-sm">
-                      {!tx.assetQuantity && tx.details?.startsWith("Received ")
+                      {tx.type === "Deposit" && tx.paymentMethod === "crypto"
+                        ? tx.amount > 0
+                          ? formatUsd(tx.amount)
+                          : `${(tx.assetQuantity ?? tx.originalAmount ?? tx.amount).toLocaleString(undefined, { maximumFractionDigits: 8 })} ${tx.coin || tx.originalCurrency || ""}`
+                        : !tx.assetQuantity && tx.details?.startsWith("Received ")
                         ? "USD value not recorded"
                         : formatUsd(tx.amount)}
                     </span>
@@ -248,6 +260,9 @@ export default function AdminTransactionsPage() {
                   <div className="border-t border-border-default p-4 space-y-4">
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-sm">
                       {[
+                        tx.userName ? ["User", tx.userName] : null,
+                        tx.userEmail ? ["User Email", tx.userEmail] : null,
+                        tx.userAccountNumber ? ["User Account", tx.userAccountNumber] : null,
                         ["Reference", tx.reference],
                         tx.paymentMethod ? ["Payment Method", tx.paymentMethod] : null,
                         tx.paymentReference ? ["Payment Reference", tx.paymentReference] : null,
@@ -263,7 +278,9 @@ export default function AdminTransactionsPage() {
                         tx.giftCardFeePercent !== undefined ? ["Conversion Fee", `${tx.giftCardFeePercent}%`] : null,
                         tx.cryptoTransactionHash ? ["Blockchain Hash", tx.cryptoTransactionHash] : null,
                         ["Created", new Date(tx.createdAt).toLocaleString()],
-                        ["Amount (USD)", !tx.assetQuantity && tx.details?.startsWith("Received ") ? "Not recorded for this legacy top-up" : formatUsd(tx.amount)],
+                        ["Amount (USD)", tx.type === "Deposit" && tx.paymentMethod === "crypto"
+                          ? tx.amount > 0 ? formatUsd(tx.amount) : "Not recorded; crypto quantity shown below"
+                          : !tx.assetQuantity && tx.details?.startsWith("Received ") ? "Not recorded for this legacy top-up" : formatUsd(tx.amount)],
                         tx.assetQuantity !== undefined ? ["Asset quantity", `${tx.assetQuantity.toLocaleString(undefined, { maximumFractionDigits: 8 })} ${tx.coin || ""}`] : null,
                         tx.unitPriceUsd !== undefined ? ["USD price at credit", `${formatUsd(tx.unitPriceUsd)} per ${tx.coin || "asset"}`] : null,
                         tx.priceQuotedAt ? ["Price quote time", new Date(tx.priceQuotedAt).toLocaleString()] : null,

@@ -13,6 +13,8 @@ type Transaction = {
   paymentMethod?: string;
   coin?: string;
   assetQuantity?: number;
+  originalAmount?: number;
+  originalCurrency?: string;
   unitPriceUsd?: number;
   priceQuotedAt?: string;
   createdAt: string;
@@ -120,6 +122,9 @@ export default function TransactionsPage() {
               {transactions.map((tx) => {
                 const legacyTopUp = !tx.assetQuantity && tx.details?.startsWith("Received ");
                 const legacySymbol = legacyTopUp ? tx.details?.slice("Received ".length) : undefined;
+                const cryptoDeposit = tx.type === "Deposit" && tx.paymentMethod === "crypto";
+                const submittedCryptoAmount = tx.assetQuantity ?? tx.originalAmount ?? (cryptoDeposit ? tx.amount : undefined);
+                const submittedCryptoSymbol = tx.coin || tx.originalCurrency;
                 const details = tx.details?.replace(/^Admin top-up:\s*/i, "");
                 return (
                 <tr key={tx._id} className="border-t border-white/6 hover:bg-white/6 transition">
@@ -128,7 +133,9 @@ export default function TransactionsPage() {
                     <span>{tx.type}</span>
                   </td>
                   <td className="px-4 py-3">
-                    {tx.assetQuantity != null && tx.coin
+                    {cryptoDeposit && submittedCryptoAmount != null && submittedCryptoSymbol
+                      ? `${submittedCryptoAmount.toLocaleString(undefined, { maximumFractionDigits: 8 })} ${submittedCryptoSymbol}`
+                      : tx.assetQuantity != null && tx.coin
                       ? `${tx.assetQuantity.toLocaleString(undefined, { maximumFractionDigits: 8 })} ${tx.coin}`
                       : legacyTopUp
                         ? `${tx.amount.toLocaleString(undefined, { maximumFractionDigits: 8 })} ${legacySymbol}`
@@ -145,7 +152,7 @@ export default function TransactionsPage() {
                     )}
                   </td>
                   <td className="px-4 py-3 font-semibold text-white">
-                    {legacyTopUp ? "Not recorded" : currency.format(tx.amount)}
+                    {cryptoDeposit && tx.amount > 0 ? currency.format(tx.amount) : cryptoDeposit ? "Not recorded" : legacyTopUp ? "Not recorded" : currency.format(tx.amount)}
                   </td>
                   <td className="px-4 py-3">
                     <span className={`px-2 py-1 rounded-full text-xs font-semibold ${tx.status === "Completed" ? "bg-emerald-100 text-emerald-700" : tx.status === "Pending" ? "bg-yellow-100 text-yellow-700" : "bg-red-100 text-red-700"}`}>

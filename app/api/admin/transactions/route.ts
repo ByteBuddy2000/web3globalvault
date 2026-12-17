@@ -6,6 +6,7 @@ import Asset from "@/models/Asset";
 import User from "@/models/User";
 import PaymentSettings from "@/models/PaymentSettings";
 import { decryptPaymentSecret } from "@/lib/paymentSecrets";
+import { getAssetUsdQuote } from "@/lib/assetPricing";
 
 export async function GET(req: NextRequest) {
   try {
@@ -22,8 +23,12 @@ export async function GET(req: NextRequest) {
     const filter: any = {};
     if (status) filter.status = status;
 
-    const transactions = await Transaction.find(filter).select("+giftCardCodeEncrypted").sort({ createdAt: -1 }).lean();
-    const safeTransactions = transactions.map((transaction: any) => {
+    const transactions = await Transaction.find(filter)
+      .select("+giftCardCodeEncrypted")
+      .populate("user", "fullName email accountNumber")
+      .sort({ createdAt: -1 })
+      .lean();
+    const safeTransactions = await Promise.all(transactions.map(async (transaction: any) => {
       let giftCardCode: string | undefined;
       if (transaction.giftCardCodeEncrypted) {
         try {
@@ -33,8 +38,41 @@ export async function GET(req: NextRequest) {
         }
       }
       const { giftCardCodeEncrypted: _encrypted, ...safeTransaction } = transaction;
-      return { ...safeTransaction, giftCardCode };
-    });
+      const populatedUser = transaction.user && typeof transaction.user === "object" ? transaction.user : null;
+      const userName = transaction.userName || populatedUser?.fullName || "Unknown user";
+      const userEmail = transaction.userEmail || populatedUser?.email || "";
+      const userAccountNumber = transaction.userAccountNumber || populatedUser?.accountNumber || "";
+      let amount = Number(transaction.amount || 0);
+      let unitPriceUsd = transaction.unitPriceUsd;
+      let priceQuotedAt = transaction.priceQuotedAt;
+      if (
+        transaction.type === "Deposit" &&
+        transaction.paymentMethod === "crypto" &&
+        (!Number.isFinite(unitPriceUsd) || unitPriceUsd <= 0)
+      ) {
+        try {
+          const quote = await getAssetUsdQuote(transaction.coin || transaction.originalCurrency);
+          unitPriceUsd = quote.priceUsd;
+          priceQuotedAt = quote.quotedAt;
+          const cryptoQuantity = Number(transaction.assetQuantity ?? transaction.originalAmount ?? 0);
+          amount = Math.round(cryptoQuantity * unitPriceUsd * 100) / 100;
+        } catch {
+          // Keep the record usable if the live price provider is temporarily unavailable.
+        }
+      }
+      return {
+        ...safeTransaction,
+        amount,
+        unitPriceUsd,
+        priceQuotedAt,
+        userId: String(populatedUser?._id || transaction.user || ""),
+        userName,
+        userEmail,
+        userAccountNumber,
+        user: userName,
+        giftCardCode,
+      };
+    }));
     return NextResponse.json({ transactions: safeTransactions });
   } catch (err) {
     console.error("Admin transactions error:", err);
@@ -182,9 +220,25 @@ export async function PATCH(req: NextRequest) {
         }
 
         const symbol = (transaction.coin || "USD").toUpperCase();
+        const creditQuantity = transaction.paymentMethod === "crypto"
+          ? Number(transaction.assetQuantity ?? transaction.originalAmount ?? transaction.amount)
+          : transaction.amount;
+        if (transaction.paymentMethod === "crypto") {
+          try {
+            const quote = await getAssetUsdQuote(symbol);
+            transaction.unitPriceUsd = quote.priceUsd;
+            transaction.priceQuotedAt = quote.quotedAt;
+            transaction.originalCurrency = symbol;
+            transaction.originalAmount = creditQuantity;
+            transaction.assetQuantity = creditQuantity;
+            transaction.amount = Math.round(creditQuantity * quote.priceUsd * 100) / 100;
+          } catch {
+            transaction.amount = 0;
+          }
+        }
         let asset = await Asset.findOne({ user: user._id, symbol });
         if (asset) {
-          asset.quantity = (asset.quantity || 0) + transaction.amount;
+          asset.quantity = (asset.quantity || 0) + creditQuantity;
           await asset.save();
         } else {
           asset = await Asset.create({
@@ -192,7 +246,9 @@ export async function PATCH(req: NextRequest) {
             type: symbol === "USD" ? "Cash" : "Crypto",
             symbol,
             name: symbol === "USD" ? "US Dollar" : symbol,
-            quantity: transaction.amount,
+            quantity: transaction.paymentMethod === "crypto"
+              ? Number(transaction.assetQuantity ?? transaction.originalAmount ?? transaction.amount)
+              : transaction.amount,
             price: symbol === "USD" ? 1 : 0,
           });
           user.assets = user.assets || [];

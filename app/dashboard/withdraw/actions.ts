@@ -33,8 +33,8 @@ export async function submitWithdrawal(data: WithdrawalData) {
 
     const sessionUserId = (session.user as any).id;
     const user = sessionUserId
-      ? await User.findById(sessionUserId).select('_id kycVerified')
-      : await User.findOne({ email: session.user.email }).select('_id kycVerified');
+      ? await User.findById(sessionUserId).select('_id fullName email accountNumber kycVerified')
+      : await User.findOne({ email: session.user.email }).select('_id fullName email accountNumber kycVerified');
     if (!user) {
       throw new Error('User not found');
     }
@@ -104,6 +104,9 @@ export async function submitWithdrawal(data: WithdrawalData) {
     // ── Persist transaction ────────────────────────────────────────────────
     const transaction = new Transaction({
       user:       userId,
+      userName:   user.fullName,
+      userEmail:  user.email,
+      userAccountNumber: user.accountNumber,
       type:       'Withdraw',
       amount:     parsedAmount,
       fee:        parsedFee,
@@ -126,6 +129,9 @@ export async function submitWithdrawal(data: WithdrawalData) {
     });
 
     await transaction.save();
+    user.transactions = user.transactions || [];
+    user.transactions.push(transaction._id);
+    await user.save();
 
     return {
       success:     true,

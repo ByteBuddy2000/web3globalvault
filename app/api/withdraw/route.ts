@@ -24,8 +24,8 @@ export async function POST(req: NextRequest) {
     }
 
     const user = token.email
-      ? await User.findOne({ email: token.email }).select("_id kycVerified")
-      : await User.findById(token.sub).select("_id kycVerified");
+      ? await User.findOne({ email: token.email }).select("_id fullName email accountNumber kycVerified")
+      : await User.findById(token.sub).select("_id fullName email accountNumber kycVerified");
     if (!user) {
       return NextResponse.json({ message: "User not found" }, { status: 404 });
     }
@@ -63,6 +63,9 @@ export async function POST(req: NextRequest) {
 
     const transaction = new Transaction({
       user: userId,
+      userName: user.fullName,
+      userEmail: user.email,
+      userAccountNumber: user.accountNumber,
       type: "Withdraw",
       amount: parsedAmount,
       status: "Pending",
@@ -73,6 +76,9 @@ export async function POST(req: NextRequest) {
     });
 
     await transaction.save();
+    user.transactions = user.transactions || [];
+    user.transactions.push(transaction._id);
+    await user.save();
 
     return NextResponse.json({ message: "Withdrawal request created", transaction });
   } catch (err) {
@@ -89,9 +95,14 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ message: "Unauthorized" }, { status: 401 });
     }
 
-    const userId = token.sub ?? token.email;
+    const user = token.email
+      ? await User.findOne({ email: token.email }).select("_id")
+      : await User.findById(token.sub).select("_id");
+    if (!user) {
+      return NextResponse.json({ message: "User not found" }, { status: 404 });
+    }
 
-    const transactions = await Transaction.find({ user: userId }).sort({ createdAt: -1 }).lean();
+    const transactions = await Transaction.find({ user: user._id }).sort({ createdAt: -1 }).lean();
 
     return NextResponse.json({ transactions });
   } catch (err) {

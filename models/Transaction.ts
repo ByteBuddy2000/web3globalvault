@@ -2,6 +2,9 @@
 import mongoose from "mongoose";
 const TransactionSchema = new mongoose.Schema({
   user: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+  userName: { type: String, default: "" },
+  userEmail: { type: String, default: "" },
+  userAccountNumber: { type: String, default: "" },
   type: { type: String, enum: ["Deposit", "Withdraw", "Investment", "Dividend"], required: true },
   amount: { type: Number, required: true },
   fee: { type: Number, default: 0 },
